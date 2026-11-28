@@ -272,8 +272,15 @@ export function updateHost(id, { name, pathPrefix, defaultRoot } = {}) {
   return getHost(id);
 }
 
+// Every up/down CHANGE is also logged (event 'host_status'), so how often a
+// machine or its network drops can be read back later. Before this only the
+// current value was kept, and "how reliable is the lab network?" had no data.
 export function updateHostStatus(id, status) {
+  const prev = db.prepare('SELECT name, status FROM hosts WHERE id = ?').get(id);
   db.prepare('UPDATE hosts SET status = ? WHERE id = ?').run(status, id);
+  if (prev && prev.status !== status && (status === 'online' || status === 'offline')) {
+    try { logActivity('host_status', null, null, `${prev.name}: ${prev.status} -> ${status}`); } catch { /* never break a status write */ }
+  }
   return getHost(id);
 }
 
