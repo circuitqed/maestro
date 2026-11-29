@@ -36,11 +36,38 @@ export function AppProvider({ children }) {
   const {
     agentStates,
     agentWaiting,
+    shepherdTick,
     soundEnabled,
     toggleSound,
     connected: notificationsConnected,
     requestPermission,
   } = useNotifications(authenticated);
+
+  // Shepherd (server/services/shepherd.js): per-agent summaries and "needs you"
+  // flags from a cheap model read of each idle agent. Admin only.
+  const [shepherd, setShepherd] = useState({});
+  const isAdmin = user?.role === 'admin';
+  const loadShepherd = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const r = await fetch('/api/shepherd', { credentials: 'include' });
+      if (r.ok) setShepherd((await r.json()).reviews || {});
+    } catch { /* keep what we have */ }
+  }, [isAdmin]);
+  useEffect(() => {
+    if (!authenticated || !isAdmin) return undefined;
+    const t = setTimeout(loadShepherd, shepherdTick ? 1500 : 0); // a burst of reviews -> one fetch
+    return () => clearTimeout(t);
+  }, [authenticated, isAdmin, shepherdTick, loadShepherd]);
+  useEffect(() => {
+    if (!authenticated || !isAdmin) return undefined;
+    const t = setInterval(loadShepherd, 3 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [authenticated, isAdmin, loadShepherd]);
+  const dismissShepherdFlag = useCallback(async (agentId) => {
+    setShepherd((prev) => (prev[agentId] ? { ...prev, [agentId]: { ...prev[agentId], flag: 0 } } : prev));
+    await fetch(`/api/shepherd/${agentId}/dismiss`, { method: 'POST', credentials: 'include' }).catch(() => {});
+  }, []);
 
   // Check auth status on mount
   useEffect(() => {
@@ -800,6 +827,9 @@ export function AppProvider({ children }) {
     // Notifications
     agentStates,
     agentWaiting,
+    shepherd,
+    loadShepherd,
+    dismissShepherdFlag,
     soundEnabled,
     toggleSound,
     notificationsConnected,

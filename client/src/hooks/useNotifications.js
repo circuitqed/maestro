@@ -12,6 +12,8 @@ export function useNotifications(authenticated) {
   const [agentStates, setAgentStates] = useState({});
   // agentId -> ISO time it began waiting on a prompt only a person can answer
   const [agentWaiting, setAgentWaiting] = useState({});
+  // Bumped when the shepherd reviews an agent; AppContext refetches /api/shepherd.
+  const [shepherdTick, setShepherdTick] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(() => {
     return localStorage.getItem('notificationSound') !== 'false';
   });
@@ -70,6 +72,8 @@ export function useNotifications(authenticated) {
         if (data.type === 'initial_states') {
           setAgentStates(data.states);
           setAgentWaiting(data.waiting || {});
+        } else if (data.type === 'shepherd') {
+          setShepherdTick((n) => n + 1);
         } else if (data.type === 'agent_waiting') {
           setAgentWaiting((prev) => {
             const next = { ...prev };
@@ -184,6 +188,7 @@ export function useNotifications(authenticated) {
   return {
     agentStates,
     agentWaiting,
+    shepherdTick,
     soundEnabled,
     toggleSound,
     connected,

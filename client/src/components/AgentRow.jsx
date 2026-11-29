@@ -16,8 +16,12 @@ const STATUS_COLORS = {
 };
 
 function AgentRow({ agent, showProject = false }) {
-  const { startAgent, stopAgent, deleteAgent, openAgentView, toggleAgentFavorite, agentWaiting, agentStates, user } = useApp();
+  const { startAgent, stopAgent, deleteAgent, openAgentView, toggleAgentFavorite, agentWaiting, agentStates, user, shepherd, dismissShepherdFlag } = useApp();
   const waitingAt = agentWaiting && agentWaiting[agent.id];
+  // The shepherd's read of this agent (server/services/shepherd.js). A flag means a
+  // cheap model thinks it is waiting on Dave or stuck; the prompt widget wins.
+  const review = shepherd && shepherd[agent.id];
+  const flagged = !waitingAt && review && review.flag ? review : null;
   const [showMenu, setShowMenu] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -98,6 +102,7 @@ function AgentRow({ agent, showProject = false }) {
     ? ` · ${sinceLabel(waitingAt).replace(' ago', '')}` : '';
   const stateWord = st.stale ? { t: 'unresponsive', c: 'text-amber-300' }
     : waitingAt ? { t: `needs you${waitLabel}`, c: 'text-amber-300' }
+    : flagged ? { t: 'flagged', c: 'text-amber-300' }
     : agent.status === 'stopped' ? { t: 'stopped', c: 'text-gray-500' }
     : (live === 'busy' || (!live && ['running', 'busy'].includes(agent.status))) ? { t: 'working', c: 'text-blue-400' }
     : (live === 'idle' || agent.status === 'idle') ? { t: 'idle', c: 'text-green-400' }
@@ -147,7 +152,7 @@ function AgentRow({ agent, showProject = false }) {
             own truncating span, and the provider icon must not shrink. */}
         <div className="font-medium text-white text-sm flex items-center gap-1.5 min-w-0">
           <ProviderIcon provider={iconProvider(agent.config)} className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="truncate">{agent.name}</span>
+          <span className="truncate" title={review && review.summary ? review.summary : undefined}>{agent.name}</span>
           {waitingAt && !st.stale && (
             <span
               className="hidden md:inline flex-shrink-0 text-[10px] uppercase tracking-wide px-1 py-0.5 rounded bg-amber-500/20 text-amber-300"
@@ -165,6 +170,20 @@ function AgentRow({ agent, showProject = false }) {
             </span>
           )}
         </div>
+        {flagged && (
+          <div className="flex items-center gap-1 text-xs text-amber-300/90 min-w-0">
+            <span className="truncate" title={`${flagged.summary}${flagged.todo ? `\n\nTo do: ${flagged.todo}` : ''}`}>
+              {flagged.reason || 'needs a look'}{flagged.todo ? ` — ${flagged.todo}` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); dismissShepherdFlag(agent.id); }}
+              className="flex-shrink-0 px-1 rounded text-gray-500 hover:text-gray-200 hover:bg-gray-700"
+              title="Dismiss: not needed. It comes back only if the agent stops somewhere new."
+              aria-label="Dismiss flag"
+            >×</button>
+          </div>
+        )}
         {/* Phones: the state word leads line two; the rest truncates after it. */}
         <div className="md:hidden text-xs text-gray-500 truncate">
           <span className={`font-medium ${stateWord.c}`}>{stateWord.t}</span>

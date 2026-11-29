@@ -18,6 +18,8 @@ import { accessLogin, ensureEmailsColumn } from './services/accessAuth.js';
 import { userGate } from './services/userGate.js';
 import transcribeRoutes from './routes/transcribe.js';
 import spawnRoutes from './routes/spawn.js';
+import shepherdRoutes from './routes/shepherd.js';
+import { startShepherd, onShepherdChange } from './services/shepherd.js';
 import { initPush, onAgentWaiting } from './services/push.js';
 import { startDiskWatch } from './services/diskWatch.js';
 import accountLoginRoutes from './routes/accountLogin.js';
@@ -121,6 +123,7 @@ app.use('/api/hosts', hostsRoutes);
 app.use('/api/usage', usageRoutes);  // browser-facing plan usage
 app.use('/api/transcribe', transcribeRoutes);  // chat mic: audio -> whisper on the mac mini
 app.use('/api/push', pushRoutes);
+app.use('/api/shepherd', shepherdRoutes);  // agent progress reviews + flags
 app.use('/api/spawn', spawnRoutes);  // idea box: one sentence -> a set-up, running agent  // Web Push subscriptions (phone notifications)
 app.use('/api/accounts', accountLoginRoutes);  // sign an extra Anthropic account in on a host
 
@@ -244,6 +247,12 @@ notifyWss.on('connection', (ws) => {
   });
 });
 
+// Shepherd review changes: tell dashboards to refetch /api/shepherd.
+onShepherdChange((event) => {
+  const message = JSON.stringify(event);
+  for (const client of notifyClients) if (client.readyState === client.OPEN) client.send(message);
+});
+
 // Broadcast agent state changes to all notification clients
 onStateChange((event) => {
   if (event.type === 'agent_waiting') onAgentWaiting(event);
@@ -261,6 +270,7 @@ const PORT = process.env.PORT || 5000;
 initDb().then(() => {
   try { initPush(); } catch (err) { console.error('push: init failed', err.message); }
   startDiskWatch();
+  try { startShepherd(); } catch (err) { console.error('shepherd: start failed', err.message); }
   try { ensureEmailsColumn(); } catch (err) { console.error('users.emails migration failed', err.message); }
   server.listen(PORT, () => {
     console.log(`Maestro server running on port ${PORT}`);

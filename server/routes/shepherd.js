@@ -1,0 +1,35 @@
+import express from 'express';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { allReviews, dismiss, digest, tick } from '../services/shepherd.js';
+
+// Shepherd reviews (services/shepherd.js): per-agent status + "needs Dave" flags,
+// and an on-demand fleet digest. Admin only: summaries cover every agent.
+const router = express.Router();
+router.use(requireAuth, requireAdmin);
+
+let lastDigest = null;
+
+router.get('/', (req, res) => {
+  res.json({ reviews: allReviews(), digest: lastDigest });
+});
+
+router.post('/:agentId/dismiss', (req, res) => {
+  const ok = dismiss(Number(req.params.agentId));
+  res.status(ok ? 200 : 404).json({ ok });
+});
+
+router.post('/digest', async (req, res) => {
+  try {
+    lastDigest = await digest();
+    res.json(lastDigest);
+  } catch (err) {
+    res.status(502).json({ error: `digest failed: ${err.message}` });
+  }
+});
+
+router.post('/run', (req, res) => {
+  tick().catch(() => {});
+  res.json({ started: true });
+});
+
+export default router;

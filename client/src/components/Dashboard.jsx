@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import IdeaBox from './IdeaBox';
+import StatusDigest from './StatusDigest';
 import { useApp } from '../context/AppContext';
 import ProjectCard from './ProjectCard';
 import AgentRow from './AgentRow';
@@ -54,7 +55,7 @@ const RESORT_MS = 30 * 1000;
 const INTERACT_HOLD_MS = 4 * 1000;
 
 function Dashboard() {
-  const { projects, agents, createProject, agentStates, agentWaiting, loadAgents, swarms, swarmAuths, user, projectsLoaded, agentsLoaded } = useApp();
+  const { projects, agents, createProject, agentStates, agentWaiting, shepherd, loadAgents, swarms, swarmAuths, user, projectsLoaded, agentsLoaded } = useApp();
   const [view, setView] = useState(() => localStorage.getItem('dashboardView') || 'projects');
   // Search across every agent and project. With ~100 agents the sections are too long
   // to scan; a query replaces them with one ranked list. "/" focuses it, Esc clears.
@@ -137,6 +138,8 @@ function Dashboard() {
     // eight dead agents came to be filed under a heading claiming they were fine.
     if (isUnresponsive(a)) return 'unresponsive';
     if (agentWaiting && agentWaiting[a.id]) return 'waiting';
+    // Flagged by the shepherd: idle, but a model read says it is waiting on Dave or stuck.
+    if (shepherd && shepherd[a.id] && shepherd[a.id].flag && liveStatus(a) !== 'stopped') return 'waiting';
     const s = liveStatus(a);
     if (s === 'stopped') return 'stopped';
     if (s === 'busy' || s === 'running') return 'active';
@@ -242,7 +245,7 @@ function Dashboard() {
   // that the few you are working with stop sliding down the list.
   // Waiting on a question comes out of every other list, favourites included: it is
   // the one state that needs Dave, and it was invisible under a calm "idle".
-  const waitingSince = (a) => tsOf(agentWaiting && agentWaiting[a.id]);
+  const waitingSince = (a) => tsOf((agentWaiting && agentWaiting[a.id]) || (shepherd && shepherd[a.id] && shepherd[a.id].flagged_since));
   const waitingAgents = agents.filter((a) => bucket(a) === 'waiting').sort((x, y) => waitingSince(x) - waitingSince(y));
   const favoriteAgents = agents.filter((a) => a.favorite && bucket(a) !== 'waiting').sort(byRecency);
   const notFav = (a) => !a.favorite;
@@ -429,6 +432,7 @@ function Dashboard() {
 
       {/* New agent from one sentence (services/spawn.js). Admin only, like the route. */}
       {user?.role === 'admin' && <IdeaBox />}
+      {user?.role === 'admin' && <StatusDigest />}
 
       {/* Envelope requests come FIRST, above pending swarms. An agent waiting on an
           envelope cannot spawn anything at all, so this is the more blocking of the

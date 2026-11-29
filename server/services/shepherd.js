@@ -1,0 +1,282 @@
+/**
+ * Shepherd: is each agent getting anywhere, and does it need Dave?
+ *
+ * "Needs you" catches an agent stopped on a select widget, but most stalls look
+ * calm: a turn that ends "Want me to…?", "next I'll run X" and then nothing, a
+ * question to Dave buried in a long reply, the same error three times and a
+ * shrug. Those sat until someone happened to open the pane. (Idea from Dave's
+ * friend EJ: an agent that walks the fleet and either prods or flags.)
+ *
+ * This is the flag half, deliberately without prodding for now (Dave, 2026-11-29):
+ * a wrong flag costs a glance, a wrong prod types into someone's agent.
+ *
+ *   - Every TICK, each running Claude agent whose turn ENDED at least IDLE_MIN ago
+ *     and hasn't been reviewed at that point gets one cheap model read of its last
+ *     few turns (Sonnet through the Stanford gateway, ~$0.004).
+ *   - The model returns a status, a one-line summary, and whether Dave is needed.
+ *     A flag shows in "Needs you" and goes to the phone; it clears itself when the
+ *     agent's turn moves on, or when Dave dismisses it.
+ *   - An agent on a select widget is left to the monitor's own "needs you".
+ *
+ * The summaries double as a status board: GET /api/shepherd lists them, and
+ * POST /api/shepherd/digest has the model write one fleet-wide "what's been
+ * happening, what you need to do".
+ *
+ * Off switches: setting `shepherd`='off'; `config.shepherd: false` per agent.
+ */
+import { getAgents, getHost, getSetting, getDb } from './db.js';
+import { execOnHost, shellQuote } from './hosts.js';
+import { resolveTranscriptFile } from './transcript.js';
+import { turnState } from './cacheKeepalive.js';
+import { getAllWaiting } from './agentMonitor.js';
+import { sendToAll } from './push.js';
+import fs from 'fs';
+
+const TICK_MS = 5 * 60 * 1000;
+const IDLE_MIN = 10; // a turn that just ended may be followed by another; wait a bit
+const MODEL = 'claude-sonnet-5-5';
+const GATEWAY_SETTINGS = '/home/dave/.claude-accts/stanford-api/settings.json';
+const PARALLEL = 3;
+const EXCERPT_CHARS = 9000;
+
+let running = false;
+const listeners = new Set();
+export function onShepherdChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function emit(agentId) {
+  for (const fn of listeners) { try { fn({ type: 'shepherd', agentId }); } catch { /* ignore */ } }
+}
+
+function ensureTable() {
+  getDb().exec(`CREATE TABLE IF NOT EXISTS shepherd (
+    agent_id INTEGER PRIMARY KEY,
+    reviewed_key TEXT,
+    reviewed_at TEXT,
+    status TEXT,
+    summary TEXT,
+    flag INTEGER DEFAULT 0,
+    reason TEXT,
+    todo TEXT,
+    flagged_since TEXT,
+    dismissed_key TEXT,
+    cost REAL DEFAULT 0
+  )`);
+}
+
+function gatewayKey() {
+  const s = JSON.parse(fs.readFileSync(GATEWAY_SETTINGS, 'utf8'));
+  const env = s.env || {};
+  if (!env.ANTHROPIC_AUTH_TOKEN || !env.ANTHROPIC_BASE_URL) throw new Error('gateway account is not configured');
+  return { key: env.ANTHROPIC_AUTH_TOKEN, base: env.ANTHROPIC_BASE_URL.replace(/\/$/, '') };
+}
+
+async function ask(system, text, maxTokens = 400) {
+  const { key, base } = gatewayKey();
+  const res = await fetch(`${base}/v1/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key, authorization: `Bearer ${key}`, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: text }] }),
+    signal: AbortSignal.timeout(60000),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error?.message || `HTTP ${res.status}`);
+  const out = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+  const cost = Number(res.headers.get('x-litellm-response-cost')) || 0;
+  return { out, cost };
+}
+
+// The recent conversation, compacted: who said what, tool calls by name. Python 3.6+
+// with no f-string tricks, since this runs on every host (mac mini included).
+const EXCERPT_PY = `
+import json,sys
+items=[]
+for l in sys.stdin:
+    try: r=json.loads(l)
+    except Exception: continue
+    t=r.get('type')
+    if t not in ('user','assistant') or r.get('isSidechain'): continue
+    c=(r.get('message') or {}).get('content')
+    if isinstance(c,str): c=[{'type':'text','text':c}]
+    if not isinstance(c,list): continue
+    for b in c:
+        if not isinstance(b,dict): continue
+        k=b.get('type')
+        if k=='text' and b.get('text','').strip():
+            items.append(('DAVE/SYSTEM' if t=='user' else 'AGENT', b['text'].strip(), r.get('timestamp','')))
+        elif k=='tool_use':
+            inp=b.get('input') or {}
+            hint=inp.get('command') or inp.get('file_path') or inp.get('description') or inp.get('pattern') or ''
+            items.append(('TOOL', '%s %s' % (b.get('name'), str(hint)[:160]), r.get('timestamp','')))
+        elif k=='tool_result' and b.get('is_error'):
+            txt=b.get('content')
+            if isinstance(txt,list): txt=' '.join(x.get('text','') for x in txt if isinstance(x,dict))
+            items.append(('TOOL ERROR', str(txt)[:300], r.get('timestamp','')))
+out=[]
+for who,txt,ts in items[-60:]:
+    lim=3000 if who=='AGENT' else 700
+    out.append('[%s %s] %s' % (who, ts[:16], txt[:lim]))
+print('\\n'.join(out))
+`;
+
+async function excerpt(agent, host) {
+  const file = await resolveTranscriptFile(agent, host).catch(() => null);
+  if (!file) return null;
+  const { stdout } = await execOnHost(host, `tail -n 600 ${shellQuote(file)} | python3 -c ${shellQuote(EXCERPT_PY)}`, { timeout: 20000 });
+  const text = String(stdout).trim();
+  return text.length > EXCERPT_CHARS ? text.slice(-EXCERPT_CHARS) : text;
+}
+
+const REVIEW_SYSTEM = `You review the latest activity of one AI coding agent for its owner, Dave, who runs dozens of them and cannot read them all. Lines marked DAVE/SYSTEM are messages the agent received (from Dave, or automated notices from Maestro/yap). AGENT lines are its replies; TOOL lines are its actions. The agent's turn has ended and it is now idle.
+
+Decide whether Dave needs to look at it. Flag (flag=true) when ANY of these hold:
+- it asked Dave a question, offered options, or ended on "want me to…?"/"should I…?" and is waiting for an answer;
+- it is blocked on something only a person can do (log in, a password or credential, approve spend, physical action, a decision about goals or other people);
+- it looks stuck: the same error repeatedly, gave up, or said it would continue/check back and then stopped with nothing scheduled;
+- it reported something broken or risky that Dave should know about.
+Do NOT flag: work reported finished with nothing asked; an agent waiting on a background job, a timer, or another agent in a way it set up itself; automated keep-alive replies.
+
+Reply with ONLY a JSON object:
+{"status": "done" | "needs_dave" | "stuck" | "waiting_on_job" | "waiting_on_other_agent" | "idle",
+ "flag": true|false,
+ "reason": "<=10 words, why flagged, empty if not",
+ "todo": "what Dave should do, one short sentence, empty if nothing",
+ "summary": "1-2 plain sentences, at most 40 words: what it has been working on and where it stands now"}`;
+
+function parse(out) {
+  const m = String(out).match(/\{[\s\S]*\}/);
+  if (!m) throw new Error(`no JSON in review: ${JSON.stringify(String(out).slice(0, 200))}`);
+  const j = JSON.parse(m[0]);
+  return {
+    status: String(j.status || 'idle').slice(0, 40),
+    flag: !!j.flag,
+    reason: String(j.reason || '').slice(0, 160),
+    todo: String(j.todo || '').slice(0, 300),
+    summary: String(j.summary || '').slice(0, 600),
+  };
+}
+
+function row(agentId) {
+  return getDb().prepare('SELECT * FROM shepherd WHERE agent_id = ?').get(agentId) || null;
+}
+
+export async function reviewAgent(agent, host, key) {
+  const text = await excerpt(agent, host);
+  if (!text) return null;
+  const { out, cost } = await ask(REVIEW_SYSTEM, `Agent "${agent.name}" on ${host ? host.name : 'oracle'}.\n\n${text}`, 900);
+  let v;
+  try { v = parse(out); } catch (err) {
+    // Remember the failure at this point in the conversation, or every tick pays
+    // for the same unreadable review again. The next turn gets a fresh try.
+    getDb().prepare(`INSERT INTO shepherd (agent_id, reviewed_key, reviewed_at, status, cost) VALUES (?, ?, ?, 'unreadable', ?)
+      ON CONFLICT(agent_id) DO UPDATE SET reviewed_key=excluded.reviewed_key, reviewed_at=excluded.reviewed_at, cost=shepherd.cost + excluded.cost`)
+      .run(agent.id, key, new Date().toISOString(), cost);
+    throw err;
+  }
+  const prev = row(agent.id);
+  const now = new Date().toISOString();
+  const dismissed = prev && prev.dismissed_key === key;
+  const flag = v.flag && !dismissed;
+  const since = flag ? (prev && prev.flag ? prev.flagged_since : now) : null;
+  getDb().prepare(`INSERT INTO shepherd (agent_id, reviewed_key, reviewed_at, status, summary, flag, reason, todo, flagged_since, dismissed_key, cost)
+    VALUES (@id, @key, @now, @status, @summary, @flag, @reason, @todo, @since, @dk, @cost)
+    ON CONFLICT(agent_id) DO UPDATE SET reviewed_key=@key, reviewed_at=@now, status=@status, summary=@summary, flag=@flag,
+      reason=@reason, todo=@todo, flagged_since=@since, cost=shepherd.cost + @cost`)
+    .run({ id: agent.id, key, now, status: v.status, summary: v.summary, flag: flag ? 1 : 0, reason: v.reason, todo: v.todo, since, dk: prev ? prev.dismissed_key : null, cost });
+  if (flag && !(prev && prev.flag)) {
+    sendToAll({
+      title: `${agent.name}: ${v.reason || 'needs you'}`,
+      body: v.todo || v.summary,
+      tag: `shepherd-${agent.id}`,
+      agentId: agent.id,
+      url: `/?agent=${encodeURIComponent(agent.id)}`,
+    }, { admins: true }).catch((err) => console.error('shepherd: push failed', err.message));
+  }
+  console.log(`shepherd: ${agent.name} -> ${v.status}${flag ? ` FLAG (${v.reason})` : ''} $${cost.toFixed(4)}`);
+  emit(agent.id);
+  return v;
+}
+
+function clearFlag(agentId) {
+  const r = row(agentId);
+  if (r && r.flag) {
+    getDb().prepare('UPDATE shepherd SET flag = 0, flagged_since = NULL WHERE agent_id = ?').run(agentId);
+    emit(agentId);
+  }
+}
+
+async function considerAgent(agent, waiting) {
+  const c = agent.config || {};
+  if ((c.provider || 'claude') !== 'claude' || c.shepherd === false) return;
+  if (agent.status === 'stopped' || agent.host_status === 'offline') return;
+  if (waiting[agent.id]) return; // the monitor's own "needs you" has it
+  const host = agent.host_id ? getHost(agent.host_id) : null;
+  const t = await turnState(agent, host).catch(() => null);
+  if (!t) return;
+  if (t.pending) { clearFlag(agent.id); return; } // working again: any flag is stale
+  if (t.turnWasPing) return; // a keep-alive reply says nothing new
+  if (Date.now() - t.endedAt < IDLE_MIN * 60 * 1000) return;
+  const key = `${t.turnTs || ''}|${t.endedAt}`;
+  const prev = row(agent.id);
+  if (prev && prev.reviewed_key === key) return;
+  if (prev && prev.flag && prev.reviewed_key !== key) clearFlag(agent.id); // moved on since the flag
+  await reviewAgent(agent, host, key);
+}
+
+export async function tick() {
+  if (running || getSetting('shepherd') === 'off') return;
+  running = true;
+  try {
+    const waiting = getAllWaiting();
+    const queue = getAgents().slice();
+    const work = async () => {
+      while (queue.length) {
+        const a = queue.shift();
+        try { await considerAgent(a, waiting); } catch (err) { console.error(`shepherd: ${a.name}:`, err.message); }
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL }, work));
+  } finally {
+    running = false;
+  }
+}
+
+/** agentId -> review row, for every agent reviewed. */
+export function allReviews() {
+  ensureTable();
+  const out = {};
+  for (const r of getDb().prepare('SELECT * FROM shepherd').all()) out[r.agent_id] = r;
+  return out;
+}
+
+export function dismiss(agentId) {
+  const r = row(agentId);
+  if (!r) return false;
+  getDb().prepare('UPDATE shepherd SET flag = 0, flagged_since = NULL, dismissed_key = reviewed_key WHERE agent_id = ?').run(agentId);
+  emit(agentId);
+  return true;
+}
+
+const DIGEST_SYSTEM = `You write Dave a short status digest of his AI agent fleet from one-line reviews of each agent. Plain, direct sentences; no headings beyond the two below; no filler.
+
+Format (markdown):
+**Needs you** — bullet per flagged agent: name, what to do. If none, say so in one line.
+**What's been happening** — 4-8 bullets grouping related agents (by project or theme), what moved forward, what is stuck. Skip agents with nothing notable.`;
+
+export async function digest() {
+  ensureTable();
+  const reviews = allReviews();
+  const byId = new Map(getAgents().map((a) => [a.id, a]));
+  const lines = Object.values(reviews)
+    .filter((r) => byId.has(r.agent_id))
+    .sort((a, b) => String(b.reviewed_at).localeCompare(String(a.reviewed_at)))
+    .slice(0, 120)
+    .map((r) => `- ${byId.get(r.agent_id).name} [${r.status}${r.flag ? ', FLAGGED' : ''}; reviewed ${String(r.reviewed_at).slice(0, 16)}]: ${r.summary}${r.todo ? ` TODO for Dave: ${r.todo}` : ''}`);
+  if (!lines.length) return { text: 'No agent has been reviewed yet.', cost: 0, at: new Date().toISOString() };
+  const { out, cost } = await ask(DIGEST_SYSTEM, lines.join('\n'), 1200);
+  return { text: out.trim(), cost, at: new Date().toISOString() };
+}
+
+export function startShepherd() {
+  ensureTable();
+  setTimeout(() => tick().catch(() => {}), 90 * 1000);
+  setInterval(() => tick().catch((err) => console.error('shepherd', err.message)), TICK_MS);
+}
