@@ -268,6 +268,9 @@ panel/modal header switches live. The tmux TUI stays the single source of truth:
   `oracle-allen` = `allen@100.72.255.33`; his repo is `/home/allen/allen-rental`, the
   `rental` container mounts from there; his agent signs into his own Claude account.
   No `~/.maestro` token and no yap identity for him.
+  Who can sign in to rental.lazybrains.com is `data/allowed_emails.txt` in his repo, re-read
+  on change (2026-11-29): Access lets any Google account through and the app is the gate, so
+  his agent adds people itself. Don't re-run cf-access-add on it with an allow list.
 - **James Sedoruk** (2026-11-27), same pattern: Linux user `james`, host `oracle-james`
   (id 9, `james@100.72.255.33`), project dc-monitor-startup moved to
   `/home/james/dc-monitor-startup` (old copy `/home/projects/.dc-monitor-startup-moved-20261127`),
