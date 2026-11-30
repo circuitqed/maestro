@@ -673,6 +673,18 @@ wait. Now: type or dictate the idea -> **Draft** -> an editable card -> **Start 
   merge. Tapping one opens `/?agent=<id>` (or messages an open window), which opens that
   agent's chat. Setting `push`=`off` stops sending.
 
+### Lab server alerts
+
+`services/labWatch.js` (2026-11-30). Every 5 min it runs `sudo lab-health` on lithium
+(source: `/srv/lab/stack/host/lab-health`), which asks each app's container directly,
+because a site behind Cloudflare Access shows its sign-in page even when the app is
+down. It also checks backup age, the NAS mount and the container firewall, plus two
+public URLs whose answer comes from the app itself. It pushes to admins after two
+failed checks in a row, repeats after 12 h and reports recovery; state is kept in
+`lab_watch_state`, so a restart doesn't repeat an alert. If lab-health can't run, its
+earlier problems are neither confirmed nor cleared. If oracle is down, nothing alerts.
+A new app needs its port and expected answer added in lab-health. `lab_watch`=`off` stops it.
+
 ### Sending files to a host
 
 `POST /api/hosts/:id/upload` lands a file in `<default_root>/inbox` on that machine,

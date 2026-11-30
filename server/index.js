@@ -22,6 +22,7 @@ import shepherdRoutes from './routes/shepherd.js';
 import { startShepherd, onShepherdChange } from './services/shepherd.js';
 import { initPush, onAgentWaiting } from './services/push.js';
 import { startDiskWatch } from './services/diskWatch.js';
+import { startLabWatch } from './services/labWatch.js';
 import accountLoginRoutes from './routes/accountLogin.js';
 import agentApiRoutes from './routes/agentApi.js';
 import swarmApiRoutes from './routes/swarmApi.js';
@@ -270,6 +271,7 @@ const PORT = process.env.PORT || 5000;
 initDb().then(() => {
   try { initPush(); } catch (err) { console.error('push: init failed', err.message); }
   startDiskWatch();
+  startLabWatch();
   try { startShepherd(); } catch (err) { console.error('shepherd: start failed', err.message); }
   try { ensureEmailsColumn(); } catch (err) { console.error('users.emails migration failed', err.message); }
   server.listen(PORT, () => {
