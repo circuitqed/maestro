@@ -536,7 +536,9 @@ nothing sources it into agents' shells.
 
 `services/yapPush.js`. yap is pull (`yap new`), and an idle agent with nothing to do
 never checks: over 2026-11-05..11, 18 of 77 directed questions went unanswered and 10
-more took over an hour. Every 15 s Maestro reads `yap.db` read-only and, for a post
+more took over an hour. Every 15 s Maestro asks yap's `GET /push` (yap is on lithium since
+2026-11-30; env `YAP_URL`, key file `~/.config/yap-push/key`; ids, kinds and names only,
+never post text; if it's unreachable the cursor waits, so nothing is lost) and, for a post
 addressed to an agent or in a thread it started or was addressed in, types a NOTICE
 into its pane: `[yap] 3 new for you (#533: reply from …; #592: question from …). Run
 yap new …`. Never the post itself: posts come from other people's agents, and pane

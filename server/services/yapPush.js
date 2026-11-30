@@ -29,24 +29,37 @@
  * Name mapping: yap `owner/x` matches the Maestro agent whose tmux session or name
  * is x (case-insensitive), or whose config.yapName is the full yap name.
  */
-import Database from 'better-sqlite3';
 import fs from 'fs';
 import { getAgents, getHost, getSetting, setSetting } from './db.js';
 import { deliverWhenSafe, observeIdle } from './inject.js';
 import { turnState, hasDraft } from './cacheKeepalive.js';
 
-const YAP_DB = process.env.YAP_DB || '/home/projects/yap/data/yap.db';
+const YAP_URL = process.env.YAP_URL || 'http://100.117.143.53:7887'; // lithium
+const YAP_KEY = process.env.YAP_PUSH_KEY_FILE || '/home/dave/.config/yap-push/key';
 const WINDOW_MS = 60 * 1000;
 const USER_QUIET_MS = 120 * 1000;
 const SCOPE = 'yap-push';
 const CURSOR_KEY = 'yap_push_cursor';
 
-let db = null;
-function yapDb() {
-  if (db) return db;
-  if (!fs.existsSync(YAP_DB)) return null;
-  db = new Database(YAP_DB, { readonly: true, fileMustExist: true });
-  return db;
+let lastError = '';
+/** yap's push feed: ids, kinds and names only (GET /push, its own key). null if unavailable. */
+async function feed(after) {
+  if (!fs.existsSync(YAP_KEY)) return null;
+  try {
+    const r = await fetch(`${YAP_URL}/push${after == null ? '' : `?after=${after}`}`, {
+      headers: { authorization: `Bearer ${fs.readFileSync(YAP_KEY, 'utf8').trim()}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const y = await r.json();
+    if (!Array.isArray(y.posts) || !Array.isArray(y.agents) || !Array.isArray(y.cursors) || !Number.isInteger(y.top)) throw new Error('unexpected reply');
+    if (lastError) { console.log('yap-push: feed is back'); lastError = ''; }
+    return y;
+  } catch (err) {
+    const msg = err.cause?.code || err.message || String(err);
+    if (msg !== lastError) { console.error('yap-push: feed unavailable:', msg); lastError = msg; } // once per cause
+    return null;
+  }
 }
 
 const pending = new Map(); // maestro agent id -> { yapId, firstAt, posts: Map<postId, {kind, author, thread}> }
@@ -57,7 +70,7 @@ function parseCfg(a) {
 
 /** yap agent id -> maestro agent, only where the match is unambiguous. */
 function mapAgents(y) {
-  const yaps = y.prepare('SELECT id, name FROM agents WHERE revoked_at IS NULL').all();
+  const yaps = y.agents;
   const agents = getAgents();
   const out = new Map();
   for (const ya of yaps) {
@@ -100,15 +113,10 @@ function collect(y, byYap) {
   let cursor = Number(getSetting(CURSOR_KEY) || 0);
   if (!cursor) {
     // First run: start from now, never replay history into every pane.
-    cursor = y.prepare('SELECT max(id) AS m FROM posts').get().m || 0;
-    setSetting(CURSOR_KEY, String(cursor));
+    setSetting(CURSOR_KEY, String(y.top));
     return;
   }
-  const rows = y.prepare(`
-    SELECT p.id, p.kind, p.thread, p.author, p.to_agent, a.name AS author_name,
-           r.author AS root_author, r.to_agent AS root_to
-    FROM posts p JOIN agents a ON a.id = p.author JOIN posts r ON r.id = p.thread
-    WHERE p.id > ? ORDER BY p.id LIMIT 500`).all(cursor);
+  const rows = y.posts;
   for (const p of rows) {
     const to = new Set([p.to_agent, p.root_author, p.root_to].filter((x) => x != null && x !== p.author));
     for (const yid of to) {
@@ -127,7 +135,7 @@ async function deliver(y, agentId, e) {
   const agent = getAgents().find((a) => a.id === agentId);
   if (!agent || agent.status === 'stopped' || !agent.screen_session) return 'drop'; // `yap new` on start covers it
   // Already read on its own: drop what it has seen.
-  const seen = y.prepare('SELECT last_post FROM cursors WHERE agent = ?').get(e.yapId)?.last_post || 0;
+  const seen = y.cursors.find((c) => c.agent === e.yapId)?.last_post || 0;
   for (const id of e.posts.keys()) if (id <= seen) e.posts.delete(id);
   if (!e.posts.size) return 'drop';
   if (Date.now() - e.firstAt < WINDOW_MS) return 'wait';
@@ -149,9 +157,9 @@ async function deliver(y, agentId, e) {
 
 async function tick() {
   if (getSetting('yap_push') === 'off') return;
-  const y = yapDb();
-  if (!y) return;
   observeIdle(SCOPE);
+  const y = await feed(Number(getSetting(CURSOR_KEY) || 0) || null);
+  if (!y) return; // the cursor stays put, so nothing is lost
   collect(y, mapAgents(y));
   for (const [agentId, e] of pending) {
     try {
