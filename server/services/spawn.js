@@ -112,6 +112,9 @@ const ZONES = ['circuitqed.com', 'lazybrains.com'];
 export const ACCESS = ['lab', 'dave', 'anyone', 'public'];
 const CF_TUNNEL_ADD = '/home/dave/.local/bin/cf-tunnel-add';
 const CF_ACCESS_ADD = '/home/dave/.local/bin/cf-access-add';
+// Dave (2026-12-04): the agent that writes an app must be able to open its pages itself.
+// A per-agent Access service token, written straight into a file on the agent's host.
+const CF_ACCESS_AGENT = '/home/dave/.local/bin/cf-access-agent';
 const CF_TOKEN = '/home/dave/.config/cloudflare/token';
 const CF_ACCOUNT = '5113ba1b3173ca9c34309c04b953b9d3';
 const CF_TUNNEL = '001ee67a-79fa-4913-8eeb-f78f7f6b7381'; // the shared oracle tunnel
@@ -319,6 +322,7 @@ function firstMessage(card, agent, host, dir, yapOk, web = null, github = null) 
   ];
   if (web) {
     lines.push(`Your public address is ${web.url}, ${ACCESS_TEXT[web.access]} (Cloudflare tunnel and Access are already set up). Serve on ${web.bind}; in docker-compose that is \`ports: ["${web.bind.startsWith('127') ? '127.0.0.1:' : ''}${web.port}:<container port>"]\`. Don't use another port. ${web.access === 'public' ? '' : 'Cloudflare checks the login before a request reaches you; read the signed-in person from the Cf-Access-Authenticated-User-Email header (details: /home/projects/docs/google-login.md).'}`);
+    if (web.agentToken) lines.push(`To open your own pages through Cloudflare (to check what you built), ${web.agentToken} holds CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET (never print them): send them as the CF-Access-Client-Id and CF-Access-Client-Secret headers (curl -H, or Playwright's extraHTTPHeaders). Such requests carry no Cf-Access-Authenticated-User-Email, so your app must not treat them as a signed-in person; if it has its own login, use a test identity of your own.`);
   }
   if (github && !github.error) {
     lines.push(`GitHub: ${github.url} (${github.created ? 'new, private' : 'existing'}) is your repo; remote origin = ${github.remote}, which uses a deploy key on this machine that can push to that repo only.${github.pushed ? ' The initial commit is already pushed.' : ''}${github.note ? ` ${github.note}` : ''} Commit and push your work there.`);
@@ -449,6 +453,16 @@ export async function spawn(card, { userId = null, registerAgent } = {}) {
     yapOk = true;
   } catch (err) {
     console.error('spawn: yap-issue failed', (err.stderr || err.message || '').toString().slice(0, 200));
+  }
+
+  if (web && web.access !== 'public') {
+    const hostname = web.url.replace(/^https:\/\//, '');
+    try {
+      await execFileAsync(CF_ACCESS_AGENT, [hostname, session, isRemote(host) ? host.ssh_target : 'local'], { timeout: 60000 });
+      web.agentToken = `~/.config/cf-access/${hostname}.env`;
+    } catch (err) {
+      console.error('spawn: cf-access-agent failed', (err.stderr || err.message || '').toString().slice(0, 200));
+    }
   }
 
   const fresh = getAgent(agent.id);

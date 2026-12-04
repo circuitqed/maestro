@@ -629,7 +629,10 @@ wait. Now: type or dictate the idea -> **Draft** -> an editable card -> **Start 
   free 78xx port (not in any tunnel route, not reserved in an agent's `config.port`,
   not listening), runs `cf-tunnel-add` (remote hosts route to their tailnet IP) and
   `cf-access-add`, and tells the agent the URL, the port and to read
-  `Cf-Access-Authenticated-User-Email`. A hostname that already routes elsewhere is
+  `Cf-Access-Authenticated-User-Email`. Unless public, the agent also gets its own Access
+  service token for that hostname (`cf-access-agent HOST AGENT TARGET`, file
+  `~/.config/cf-access/<host>.env`), because the agent that writes an app must be able to open
+  it (Dave, 2026-12-04). Existing apps: run cf-access-agent by hand. A hostname that already routes elsewhere is
   refused: cf-tunnel-add would silently re-point it. `existing workingDir` on a card
   runs the agent in an existing repo without scaffolding (how the yap agent was made).
 - **GitHub** (`services/github.js`): the card's GitHub field (drafted: lab -> `SchusterLab/<name>`,
