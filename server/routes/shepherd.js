@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
-import { allReviews, dismiss, digest, tick, nowLines } from '../services/shepherd.js';
+import { allReviews, dismiss, digest, tick, nowLines, cardStats } from '../services/shepherd.js';
 
 // Shepherd reviews (services/shepherd.js): per-agent status + "needs Dave" flags,
 // and an on-demand fleet digest. Admin only: summaries cover every agent.
@@ -17,6 +17,11 @@ router.get('/', (req, res) => {
 router.get('/now', async (req, res) => {
   const ids = String(req.query.ids || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
   res.json({ now: ids.length ? await nowLines(ids) : {} });
+});
+
+router.get('/stats', async (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  res.json({ stats: ids.length ? await cardStats(ids) : {} });
 });
 
 router.post('/:agentId/dismiss', (req, res) => {

@@ -22,7 +22,7 @@ export function AppProvider({ children }) {
   // The dashboard's view (projects | agents | board | hosts). Here rather than in
   // Dashboard because Layout needs it: on the board an opened agent is a full-screen
   // overlay over the cards, not a side panel that squeezes them into one column.
-  const [dashboardView, setDashboardView] = useState(() => localStorage.getItem('dashboardView') || 'projects');
+  const [dashboardView, setDashboardView] = useState(() => localStorage.getItem('dashboardView') || 'board');
   const [swarms, setSwarms] = useState([]);
   const [swarmGlobal, setSwarmGlobal] = useState(null);
   // Standing spend envelopes an agent has asked for and nobody has decided yet.

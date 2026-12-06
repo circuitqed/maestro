@@ -86,7 +86,7 @@ function LiveQuestion({ agentId, onOpen }) {
   );
 }
 
-function Card({ agent, column, now }) {
+function Card({ agent, column, now, stats }) {
   const { openAgentView, sendAgentInput, shepherd, agentWaiting, dismissShepherdFlag, startAgent } = useApp();
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
@@ -196,6 +196,7 @@ function Card({ agent, column, now }) {
           <button type="button" onClick={() => dismissShepherdFlag(agent.id)} title="Not needed: clear this flag" className="ml-auto px-1.5 py-0.5 text-xs rounded text-gray-500 hover:text-gray-200">Dismiss</button>
         ) : null}
         {sent && <span className="ml-auto text-[11px] text-gray-400">{sent}</span>}
+        {!sent && stats && <CardStats stats={stats} />}
       </div>
 
       {replying && (
@@ -213,6 +214,35 @@ function Card({ agent, column, now }) {
         </form>
       )}
     </div>
+  );
+}
+
+// Context size and the last 24 h of spend, bottom right of a card. The bar is full at
+// 400k; amber past 150k (where agents are told to write STATUS.md and clear), red past 400k.
+const CTX_FULL = 400000;
+function fmtTokens(n) {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`;
+}
+function CardStats({ stats }) {
+  const ctx = stats.ctx || 0;
+  const tone = ctx > 400000 ? 'bg-red-400' : ctx > 150000 ? 'bg-amber-400' : 'bg-emerald-500';
+  const usd = stats.usd24;
+  const title = [
+    ctx ? `Context ${ctx.toLocaleString()} tokens${stats.model ? ` (${stats.model})` : ''}: every turn re-sends this. Agents clear at ~150k.` : null,
+    usd != null ? `$${usd.toFixed(2)} in the last 24 h, this agent and its subagents${stats.unpriced24 ? ` (+${fmtTokens(stats.unpriced24)} tokens on an unpriced model)` : ''}. On a subscription this is the API-equivalent, not a bill.` : null,
+  ].filter(Boolean).join('\n');
+  return (
+    <span className="ml-auto flex items-center gap-1.5 text-[11px] text-gray-500 tabular-nums whitespace-nowrap" title={title}>
+      {ctx > 0 && (
+        <>
+          <span className="w-10 h-1.5 rounded-full bg-gray-700 overflow-hidden" aria-hidden="true">
+            <span className={`block h-full ${tone}`} style={{ width: `${Math.min(100, Math.max(4, (ctx / CTX_FULL) * 100))}%` }} />
+          </span>
+          <span className={ctx > 400000 ? 'text-red-300' : ctx > 150000 ? 'text-amber-300' : ''}>{fmtTokens(ctx)}</span>
+        </>
+      )}
+      {usd != null && usd > 0 && <span className="text-gray-400">${usd >= 10 ? Math.round(usd) : usd.toFixed(2)}</span>}
+    </span>
   );
 }
 
@@ -270,6 +300,26 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
     return () => { dead = true; clearTimeout(t); };
   }, [workingKey]);
 
+  // Context size and 24 h spend for every card on the board (not the folded stopped ones).
+  // The server caches context for a minute and spend for ten, so a 2-minute poll is cheap.
+  const statsKey = [...cols.needs, ...cols.working, ...cols.waiting, ...cols.finished, ...(showQuiet ? quiet : [])]
+    .map((a) => a.id).sort((x, y) => x - y).join(',');
+  const [stats, setStats] = useState({});
+  useEffect(() => {
+    if (!statsKey) return undefined;
+    let dead = false;
+    let t;
+    const poll = async () => {
+      try {
+        const r = await fetch(`/api/shepherd/stats?ids=${statsKey}`, { credentials: 'include' });
+        if (r.ok && !dead) { const got = (await r.json()).stats || {}; setStats((old) => ({ ...old, ...got })); }
+      } catch { /* keep the last numbers */ }
+      if (!dead) t = setTimeout(poll, 120000);
+    };
+    poll();
+    return () => { dead = true; clearTimeout(t); };
+  }, [statsKey]);
+
   return (
     <div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 items-start">
@@ -281,13 +331,13 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
             </h2>
             <div className="px-2 pb-2 space-y-2 xl:overflow-y-auto">
               {cols[c.key].length === 0 && <p className="px-1 pb-1 text-xs text-gray-600">{c.empty}</p>}
-              {cols[c.key].map((a) => <Card key={a.id} agent={a} column={c.key} now={nowLines[a.id]} />)}
+              {cols[c.key].map((a) => <Card key={a.id} agent={a} column={c.key} now={nowLines[a.id]} stats={stats[a.id]} />)}
               {c.key === 'finished' && quiet.length > 0 && (
                 <>
                   <button type="button" onClick={() => setShowQuiet((v) => !v)} aria-expanded={showQuiet} className="w-full text-left px-1 py-1 text-xs text-gray-500 hover:text-gray-300">
                     {showQuiet ? 'Hide' : 'Show'} {quiet.length} quiet for over a day
                   </button>
-                  {showQuiet && quiet.map((a) => <Card key={a.id} agent={a} column="finished" />)}
+                  {showQuiet && quiet.map((a) => <Card key={a.id} agent={a} column="finished" stats={stats[a.id]} />)}
                 </>
               )}
             </div>

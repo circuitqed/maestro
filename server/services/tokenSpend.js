@@ -106,6 +106,31 @@ function price(byModel) {
   return { usd: r2(usd), ...(usdMax > usd + 0.005 ? { usdMax: r2(usdMax) } : {}), unpricedTokens, models };
 }
 
+// The board's "$ 24h" on every card. Same script with the month window set to the last
+// 24 h, so only files touched today are read; cached apart from the full report.
+const dayCache = new Map(); // agent id -> { at, value }
+export async function spendLast24h(agent, host) {
+  if (((agent.config || {}).provider || 'claude') !== 'claude') return null;
+  const c = dayCache.get(agent.id);
+  if (c && Date.now() - c.at < TTL_MS) return c.value;
+  let value = null;
+  try {
+    const file = await resolveTranscriptFile(agent, host).catch(() => null);
+    if (file) {
+      const dir = file.replace(/\/[^/]*$/, '');
+      const since = Date.now() / 1000 - 86400;
+      const siblings = (getPinnedSessionIdsOnHost(agent.id, agent.host_id) || []).join(',');
+      const cmd = `python3 - ${[dir, agent.name, file, String(since), siblings || ','].map(shellQuote).join(' ')}`;
+      const { stdout } = await execOnHostWithInput(host, cmd, SCRIPT, { timeout: 60000 });
+      const raw = JSON.parse(String(stdout).trim().split('\n').pop());
+      const p = price(raw.windows.day);
+      value = { usd: p.usd, unpricedTokens: p.unpricedTokens };
+    }
+  } catch { value = c ? c.value : null; }
+  dayCache.set(agent.id, { at: Date.now(), value });
+  return value;
+}
+
 export async function tokenSpendForAgent(agent, host, { force = false } = {}) {
   const provider = (agent.config || {}).provider || 'claude';
   if (provider !== 'claude') return { supported: false, reason: `${provider} transcripts are not metered yet` };

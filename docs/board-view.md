@@ -63,7 +63,12 @@ with ChatView's `parseActivePrompt`; a plain numbered select is answered from th
    transcript lines on the agent's host and returns its newest action ("Running Bash:
    …" or the first line of its latest text), cached 12 s; the board polls it every 15 s
    for the Working column only. Free: no model. Claude transcripts only for now.
-3. **Context fill and spend on the card** (tokenSpend.js has both): small bar + $ today.
+3. (done) **Context and spend on every card**: `GET /api/shepherd/stats?ids=` returns the
+   newest main-thread reply's prompt size (input + cache read + cache write, i.e. what the
+   next turn re-sends; cached 60 s) and `spendLast24h` (tokenSpend.js's script with the
+   window set to 24 h; cached 10 min). Bar full at 400k, amber past 150k, red past 400k.
+   Polled every 2 min; first load of ~76 agents takes ~16 s, then it is cached. Board is
+   now the default view on a device with no saved choice.
 4. **Tasks as a layer.** `agent_tasks` (agent-to-agent handoffs) as cards under their
    target agent, moving queued -> acknowledged -> completed/blocked. Then: each shepherd
    review that says work finished becomes a Done item, so the Finished column becomes a

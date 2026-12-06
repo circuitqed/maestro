@@ -28,6 +28,7 @@ import { getAgents, getHost, getSetting, getDb } from './db.js';
 import { execOnHost, shellQuote } from './hosts.js';
 import { resolveTranscriptFile } from './transcript.js';
 import { turnState } from './cacheKeepalive.js';
+import { spendLast24h } from './tokenSpend.js';
 import { getAllWaiting } from './agentMonitor.js';
 import { sendToAll } from './push.js';
 import fs from 'fs';
@@ -324,6 +325,58 @@ export async function nowLines(ids) {
     nowCache.set(id, { at: Date.now(), value });
     if (value) out[id] = value;
   }));
+  return out;
+}
+
+// --- Card stats for the board: context size and spend over the last 24 h ----------
+// Context = the newest main-thread reply's prompt (input + cache read + cache write):
+// what the next turn re-sends. Marc Nuri found it the best "where to look next" signal.
+const CTX_PY = `
+import json,sys
+last=None
+for l in sys.stdin:
+    if '"usage"' not in l: continue
+    try: r=json.loads(l)
+    except Exception: continue
+    if r.get('type')!='assistant' or r.get('isSidechain'): continue
+    m=r.get('message') or {}
+    u=m.get('usage')
+    if not u or m.get('model')=='<synthetic>': continue
+    last={'ctx':(u.get('input_tokens') or 0)+(u.get('cache_read_input_tokens') or 0)+(u.get('cache_creation_input_tokens') or 0),'model':m.get('model'),'ts':r.get('timestamp','')}
+print(json.dumps(last))
+`;
+const ctxCache = new Map(); // agentId -> { at, value }
+const CTX_TTL_MS = 60 * 1000;
+
+async function pool(items, n, fn) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(n, queue.length) }, async () => {
+    while (queue.length) await fn(queue.shift());
+  }));
+}
+
+export async function cardStats(ids) {
+  const byId = new Map(getAgents().map((a) => [a.id, a]));
+  const out = {};
+  await pool(ids.slice(0, 150), 8, async (id) => {
+    const agent = byId.get(id);
+    if (!agent || ((agent.config || {}).provider || 'claude') !== 'claude') return;
+    const host = agent.host_id ? getHost(agent.host_id) : null;
+    const hit = ctxCache.get(id);
+    let ctx = hit ? hit.value : null;
+    if (!hit || Date.now() - hit.at >= CTX_TTL_MS) {
+      try {
+        const file = await resolveTranscriptFile(agent, host).catch(() => null);
+        if (file) {
+          const { stdout } = await execOnHost(host, `tail -n 400 ${shellQuote(file)} | python3 -c ${shellQuote(CTX_PY)}`, { timeout: 10000 });
+          ctx = JSON.parse(String(stdout).trim() || 'null');
+        }
+      } catch { /* keep the last value */ }
+      ctxCache.set(id, { at: Date.now(), value: ctx });
+    }
+    const spend = await spendLast24h(agent, host).catch(() => null);
+    if (ctx || spend) out[id] = { ...(ctx || {}), ...(spend ? { usd24: spend.usd, unpriced24: spend.unpricedTokens } : {}) };
+  });
   return out;
 }
 
