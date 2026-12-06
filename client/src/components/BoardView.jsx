@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { hasChatView, iconProvider } from '../lib/providerCaps';
 import ProviderIcon from './ProviderIcon';
 import { sinceLabel } from '../lib/agentState';
+import { parseActivePrompt } from './ChatView';
 
 /**
  * Board: every agent as a card, in columns by what it needs from Dave.
@@ -36,6 +37,55 @@ const COLUMNS = [
   { key: 'finished', title: 'Finished', tone: 'text-green-400', rail: 'border-green-500/50', empty: 'Nothing finished in the last day.' },
 ];
 
+/**
+ * The live question on a Needs-you card, read from the pane with the chat's own parser
+ * (it is not in the transcript until answered). A plain numbered select is answerable
+ * from the card; tabbed forms, multi-selects and "type something" open the chat.
+ */
+function LiveQuestion({ agentId, onOpen }) {
+  const { getAgentPane, answerAgentQuestion } = useApp();
+  const [q, setQ] = useState(null);
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    let dead = false;
+    let t;
+    const poll = async () => {
+      try {
+        const p = parseActivePrompt(await getAgentPane(agentId));
+        if (!dead) setQ(p);
+      } catch { /* keep the last read */ }
+      if (!dead) t = setTimeout(poll, 5000);
+    };
+    poll();
+    return () => { dead = true; clearTimeout(t); };
+  }, [agentId, getAgentPane]);
+  if (!q) return <p className="text-xs text-amber-300">Stopped on a prompt.</p>;
+  const simple = !q.tabs && !q.multi && q.options.every((o) => o.n != null && !o.kind);
+  const answer = async (n) => {
+    setState('…');
+    try { await answerAgentQuestion(agentId, n); setState('Answered'); } catch (e) { setState(e.message || 'Failed'); }
+  };
+  return (
+    <div className="space-y-1">
+      {q.question && <p className="text-xs text-amber-200 leading-snug line-clamp-4" title={q.question}>{q.question}</p>}
+      {simple ? (
+        <div className="flex flex-col gap-1">
+          {q.options.slice(0, 6).map((o) => (
+            <button key={o.n} type="button" onClick={() => answer(o.n)} disabled={!!state}
+              title={o.description || o.label}
+              className="text-left px-2 py-1 text-xs rounded bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/30 text-amber-100 disabled:opacity-50">
+              <span className="text-amber-400 tabular-nums mr-1">{o.n}.</span>{o.label}
+            </button>
+          ))}
+          {state && <span className="text-[11px] text-gray-400">{state}</span>}
+        </div>
+      ) : (
+        <button type="button" onClick={onOpen} className="text-xs text-amber-300 underline">Open to answer ({q.options.length} options)</button>
+      )}
+    </div>
+  );
+}
+
 function Card({ agent, column }) {
   const { openAgentView, sendAgentInput, shepherd, agentWaiting, dismissShepherdFlag, startAgent } = useApp();
   const [replying, setReplying] = useState(false);
@@ -59,6 +109,10 @@ function Card({ agent, column }) {
     when = sinceLabel(new Date(lastAct).toISOString());
   }
 
+  const openFull = () => {
+    if (agent.screen_session) openAgentView(agent, hasChatView(provider) ? 'chat' : 'terminal');
+  };
+
   const send = async (e) => {
     e.preventDefault();
     const t = text.trim();
@@ -78,12 +132,17 @@ function Card({ agent, column }) {
   };
 
   return (
-    <div className={`rounded-md bg-gray-800/80 border border-gray-700/70 border-l-2 ${COLUMNS.find((c) => c.key === column).rail} p-2.5 space-y-1.5`}>
+    <div
+      // The whole card opens the agent (on desktop, over the board; Esc comes back).
+      // Its own buttons and the reply box keep their clicks.
+      onClick={(e) => { if (!e.target.closest('button, textarea, form, a')) openFull(); }}
+      className={`rounded-md bg-gray-800/80 hover:bg-gray-800 border border-gray-700/70 border-l-2 ${COLUMNS.find((c) => c.key === column).rail} p-2.5 space-y-1.5 cursor-pointer`}
+    >
       <div className="flex items-center gap-1.5 min-w-0">
         <ProviderIcon provider={iconProvider(agent.config)} className="w-3.5 h-3.5 flex-shrink-0" />
         <button
           type="button"
-          onClick={() => agent.screen_session && openAgentView(agent, hasChatView(provider) ? 'chat' : 'terminal')}
+          onClick={openFull}
           className="font-medium text-sm text-gray-100 truncate hover:text-white hover:underline text-left"
           title="Open"
         >
@@ -102,9 +161,7 @@ function Card({ agent, column }) {
         <span className="truncate">{agent.host_name || 'oracle'}</span>
       </div>
 
-      {column === 'needs' && promptAt && (
-        <p className="text-xs text-amber-300">Stopped on a prompt: open it to answer.</p>
-      )}
+      {column === 'needs' && promptAt && <LiveQuestion agentId={agent.id} onOpen={openFull} />}
       {column === 'needs' && !promptAt && review && review.todo && (
         <p className="text-xs text-amber-300">{review.todo}</p>
       )}

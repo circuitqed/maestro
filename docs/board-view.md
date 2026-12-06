@@ -46,11 +46,19 @@ summary (greyed "Earlier:" when the agent has moved on since the review), Chat,
 Terminal, inline Reply (uses `/api/agents/:id/input`), Dismiss for a shepherd flag.
 The board replaces the global "Needs you" section while it is shown (it is column 1).
 
+**Opening a card** (desktop): the whole card opens the agent as an overlay over the
+board (Layout.jsx `boardOverlay`), not the side panel, so the board keeps its width and
+going back and forth is one key. Esc closes unless focus is in the terminal (Esc
+interrupts Claude there) or in a composer holding a draft (first Esc blurs it). Backdrop
+click and X close too. Phones keep the existing full-screen modal.
+
+**Live question** on a Needs-you card stopped on a prompt: polled from the pane every 5 s
+with ChatView's `parseActivePrompt`; a plain numbered select is answered from the card
+(POST `/answer`), tabbed forms / multi-select / "type something" say "Open to answer".
+
 ## Phase 2 (next)
 
-1. **Show the question on Needs-you cards.** The prompt widget is in the pane
-   (`/api/agents/:id/pane` + the chat's parser): render its options as buttons that POST
-   `/answer`, like the chat does. Permission prompts still open the chat.
+1. (done above)
 2. **Summaries for working agents.** The shepherd only reads agents idle ≥10 min, so a
    Working card shows the previous turn's summary. A cheaper "what is it doing now" line
    every few minutes, or the agent's last text line from the transcript (free).

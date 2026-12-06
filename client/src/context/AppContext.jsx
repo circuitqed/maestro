@@ -19,6 +19,10 @@ export function AppProvider({ children }) {
   const [activeTerminal, setActiveTerminal] = useState(null);
   const [loginInfo, setLoginInfo] = useState({ passwordLogin: true, googleEmail: null });
   const [terminalOpen, setTerminalOpen] = useState(false);
+  // The dashboard's view (projects | agents | board | hosts). Here rather than in
+  // Dashboard because Layout needs it: on the board an opened agent is a full-screen
+  // overlay over the cards, not a side panel that squeezes them into one column.
+  const [dashboardView, setDashboardView] = useState(() => localStorage.getItem('dashboardView') || 'projects');
   const [swarms, setSwarms] = useState([]);
   const [swarmGlobal, setSwarmGlobal] = useState(null);
   // Standing spend envelopes an agent has asked for and nobody has decided yet.
@@ -816,6 +820,8 @@ export function AppProvider({ children }) {
     panelFocus,
     activeTerminal,
     terminalOpen,
+    dashboardView,
+    setDashboardView,
     openTerminal,
     openAgentView,
     setViewMode,

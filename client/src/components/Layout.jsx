@@ -9,7 +9,7 @@ import TerminalModal from './TerminalModal';
 import SwarmPanel from './SwarmPanel';
 
 function Layout() {
-  const { terminalOpen, activeTerminal, closeTerminal, activeSwarm, closeSwarm, panelFocus } = useApp();
+  const { terminalOpen, activeTerminal, closeTerminal, activeSwarm, closeSwarm, panelFocus, dashboardView } = useApp();
   const isMobile = useMediaQuery('(max-width: 767px)');
   const terminalRef = useRef(null);
 
@@ -62,6 +62,24 @@ function Layout() {
     return () => document.removeEventListener('keydown', handleGlobalKeyDown);
   }, [handleGlobalKeyDown]);
 
+  // Board view: an opened agent covers the board instead of splitting the screen, so
+  // the board keeps its full width (four columns, not one) and coming back is one key.
+  // Esc returns to the board unless it belongs to something else: the terminal (Esc
+  // interrupts Claude there), or a composer with a draft (first Esc just leaves it).
+  const boardOverlay = !isMobile && dashboardView === 'board' && terminalShown;
+  useEffect(() => {
+    if (!boardOverlay) return undefined;
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const el = document.activeElement;
+      if (el && el.closest && el.closest('.xterm')) return;
+      if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && el.value) { el.blur(); return; }
+      closeTerminal();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [boardOverlay, closeTerminal]);
+
   // Mobile layout with modal
   if (isMobile) {
     return (
@@ -86,6 +104,35 @@ function Layout() {
             <SwarmPanel swarmId={activeSwarm.id} onClose={closeSwarm} />
           </div>
         )}
+      </div>
+    );
+  }
+
+  if (boardOverlay) {
+    return (
+      <div className="h-screen flex flex-col bg-gray-900">
+        <Header />
+        <div className="flex-1 min-h-0 relative">
+          <div className="h-full overflow-auto" aria-hidden="true">
+            <Dashboard />
+          </div>
+          <div
+            className="absolute inset-0 z-40 bg-black/60 p-3 lg:p-6 flex"
+            onMouseDown={(e) => { if (e.target === e.currentTarget) closeTerminal(); }}
+          >
+            <div className="flex-1 min-w-0 flex flex-col bg-gray-900 rounded-lg border border-gray-700 shadow-2xl overflow-hidden" role="dialog" aria-modal="true">
+              <TerminalPanel
+                ref={terminalRef}
+                agentId={activeTerminal.agentId}
+                sessionName={activeTerminal.session}
+                hostId={activeTerminal.hostId}
+                mode={activeTerminal.mode}
+                onClose={closeTerminal}
+              />
+            </div>
+          </div>
+          <div className="absolute bottom-1 left-1/2 -translate-x-1/2 z-50 text-[11px] text-gray-500 pointer-events-none">Esc or click outside to return to the board</div>
+        </div>
       </div>
     );
   }

@@ -56,8 +56,7 @@ const RESORT_MS = 30 * 1000;
 const INTERACT_HOLD_MS = 4 * 1000;
 
 function Dashboard() {
-  const { projects, agents, createProject, agentStates, agentWaiting, shepherd, loadAgents, swarms, swarmAuths, user, projectsLoaded, agentsLoaded } = useApp();
-  const [view, setView] = useState(() => localStorage.getItem('dashboardView') || 'projects');
+  const { dashboardView: view, setDashboardView: setView, projects, agents, createProject, agentStates, agentWaiting, shepherd, loadAgents, swarms, swarmAuths, user, projectsLoaded, agentsLoaded } = useApp();
   // Search across every agent and project. With ~100 agents the sections are too long
   // to scan; a query replaces them with one ranked list. "/" focuses it, Esc clears.
   const [query, setQuery] = useState('');

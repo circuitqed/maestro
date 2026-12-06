@@ -727,7 +727,7 @@ function composerRange(lines) {
   return null;
 }
 
-function parseActivePrompt(text) {
+export function parseActivePrompt(text) {
   if (!text) return null;
   const lines = text.split('\n');
   // Footer of a live select widget. Claude: "↑/↓ to select" etc.; Codex: "Press
