@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import ProjectCard from './ProjectCard';
 import AgentRow from './AgentRow';
 import HostsView from './HostsView';
+import BoardView from './BoardView';
 import { isUnresponsive } from '../lib/agentState';
 import AddAgentForm from './AddAgentForm';
 import SwarmRow from './SwarmRow';
@@ -255,7 +256,8 @@ function Dashboard() {
   const unresponsiveAgents = agents.filter((a) => notFav(a) && bucket(a) === 'unresponsive').sort(byRecency);
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const searching = terms.length > 0 && view !== 'hosts';
+  const searching = terms.length > 0 && view !== 'hosts' && view !== 'board';
+  const boardFilter = terms.length > 0 && view === 'board';
   // Every term must appear somewhere; a hit in the name ranks above a hit elsewhere.
   const agentHay = (a) => [
     a.name, a.screen_session, a.project_name, a.host_name, a.working_dir,
@@ -266,7 +268,7 @@ function Dashboard() {
     const n = String(name || '').toLowerCase();
     return terms.reduce((acc, t) => acc + (n.startsWith(t) ? 3 : n.includes(t) ? 2 : 0), 0);
   };
-  const agentHits = searching
+  const agentHits = (searching || boardFilter)
     ? agents.map((a) => [a, score(a.name, agentHay(a))]).filter(([, sc]) => sc >= 0)
         .sort((x, y) => y[1] - x[1] || byRecency(x[0], y[0])).map(([a]) => a)
     : [];
@@ -299,6 +301,16 @@ function Dashboard() {
             }`}
           >
             Agents
+          </button>
+          <button
+            onClick={() => setView('board')}
+            className={`px-3 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+              view === 'board'
+                ? 'bg-primary-600 text-white'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            Board
           </button>
           <button
             onClick={() => setView('hosts')}
@@ -452,7 +464,7 @@ function Dashboard() {
       {/* Agents stopped on a prompt only a person can answer (permission, question,
           dialog). Above both views, never collapsed, oldest first: each one is
           blocked until someone opens it, and nothing else on the page says so. */}
-      {waitingAgents.length > 0 && (
+      {waitingAgents.length > 0 && view !== 'board' && (
         <Section title="Needs you" count={waitingAgents.length} variant="waiting">
           <div className="space-y-2">
             {waitingAgents.map((agent) => (
@@ -638,6 +650,15 @@ function Dashboard() {
             </div>
           )}
         </div>
+      )}
+
+      {view === 'board' && (
+        <BoardView
+          agents={boardFilter ? agentHits : agents}
+          bucket={bucket}
+          liveStatus={liveStatus}
+          waitingSince={waitingSince}
+        />
       )}
 
       {view === 'hosts' && <HostsView />}
