@@ -271,12 +271,15 @@ panel/modal header switches live. The tmux TUI stays the single source of truth:
   Who can sign in to rental.lazybrains.com is `data/allowed_emails.txt` in his repo, re-read
   on change (2026-11-29): Access lets any Google account through and the app is the gate, so
   his agent adds people itself. Don't re-run cf-access-add on it with an allow list.
-- **James Sedoruk** (2026-11-27), same pattern: Linux user `james`, host `oracle-james`
-  (id 9, `james@100.72.255.33`), project dc-monitor-startup moved to
-  `/home/james/dc-monitor-startup` (old copy `/home/projects/.dc-monitor-startup-moved-20261127`),
-  sudo only `docker restart|logs dc-monitor-startup-web-1`, his own Claude login, no yap.
-  The agent restarted with a fresh conversation (its old transcript is in dave's home and
-  was not copied: it held Dave's side of planning the pitch to James's company).
+- **James Sedoruk** (2026-11-27 to 2026-12-06): Linux user `james`, host `oracle-james`
+  (id 9). dc-monitor-startup ran there as james, and the isolation cost more than it bought:
+  his agent couldn't rebuild its own containers. On 2026-12-06 Dave said only he drives that
+  agent, so it moved back to dave: `/home/projects/dc-monitor-startup`, plain `docker compose`,
+  private repo circuitqed/dc-monitor-startup, James removed as contributor (his Maestro user and
+  Linux user remain, with only the clpctl deny in `/etc/sudoers.d/zz-james-dcmonitor`).
+  `/home/james/dc-monitor-startup` is a stale copy. Rule of thumb: a separate user only where
+  someone else types to the agent, and then it needs a self-service deploy command (like
+  lithium's `lab-app`), or every deploy becomes a request to Dave.
 - Found while setting him up: `/opt/stacks/cloudflared/compose.yaml` (holds the TUNNEL_TOKEN)
   was world-readable since Jan; now root-only (700/600). Check other users can't read
   secrets outside home dirs whenever an outside user is added.
