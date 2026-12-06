@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
-import { allReviews, dismiss, digest, tick } from '../services/shepherd.js';
+import { allReviews, dismiss, digest, tick, nowLines } from '../services/shepherd.js';
 
 // Shepherd reviews (services/shepherd.js): per-agent status + "needs Dave" flags,
 // and an on-demand fleet digest. Admin only: summaries cover every agent.
@@ -11,6 +11,12 @@ let lastDigest = null;
 
 router.get('/', (req, res) => {
   res.json({ reviews: allReviews(), digest: lastDigest });
+});
+
+// What working agents are doing now (board cards). ?ids=1,2,3
+router.get('/now', async (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  res.json({ now: ids.length ? await nowLines(ids) : {} });
 });
 
 router.post('/:agentId/dismiss', (req, res) => {

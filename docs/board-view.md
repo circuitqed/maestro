@@ -59,9 +59,10 @@ with ChatView's `parseActivePrompt`; a plain numbered select is answered from th
 ## Phase 2 (next)
 
 1. (done above)
-2. **Summaries for working agents.** The shepherd only reads agents idle ≥10 min, so a
-   Working card shows the previous turn's summary. A cheaper "what is it doing now" line
-   every few minutes, or the agent's last text line from the transcript (free).
+2. (done) **Now line on Working cards**: `GET /api/shepherd/now?ids=` reads the last 200
+   transcript lines on the agent's host and returns its newest action ("Running Bash:
+   …" or the first line of its latest text), cached 12 s; the board polls it every 15 s
+   for the Working column only. Free: no model. Claude transcripts only for now.
 3. **Context fill and spend on the card** (tokenSpend.js has both): small bar + $ today.
 4. **Tasks as a layer.** `agent_tasks` (agent-to-agent handoffs) as cards under their
    target agent, moving queued -> acknowledged -> completed/blocked. Then: each shepherd

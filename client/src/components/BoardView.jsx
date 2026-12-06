@@ -86,7 +86,7 @@ function LiveQuestion({ agentId, onOpen }) {
   );
 }
 
-function Card({ agent, column }) {
+function Card({ agent, column, now }) {
   const { openAgentView, sendAgentInput, shepherd, agentWaiting, dismissShepherdFlag, startAgent } = useApp();
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
@@ -165,8 +165,14 @@ function Card({ agent, column }) {
       {column === 'needs' && !promptAt && review && review.todo && (
         <p className="text-xs text-amber-300">{review.todo}</p>
       )}
+      {column === 'working' && now && (
+        <p className="text-xs leading-snug text-blue-200 line-clamp-2" title={now.text}>
+          <span className="text-blue-400/80">{now.kind === 'tool' ? 'Running ' : 'Saying '}</span>{now.text}
+          {now.ts && <span className="text-gray-500"> · {String(sinceLabel(now.ts) || '')}</span>}
+        </p>
+      )}
       {review && review.summary && (
-        <p className={`text-xs leading-snug line-clamp-3 ${stale ? 'text-gray-500' : 'text-gray-300'}`} title={review.summary}>
+        <p className={`text-xs leading-snug ${column === 'working' ? 'line-clamp-2' : 'line-clamp-3'} ${stale ? 'text-gray-500' : 'text-gray-300'}`} title={review.summary}>
           {stale && <span className="text-gray-600">Earlier: </span>}
           {review.summary}
         </p>
@@ -246,6 +252,24 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
   off.sort(recentFirst);
   const unresponsive = off.filter((a) => bucket(a) === 'unresponsive').length;
 
+  // What each working agent is doing this minute (server reads its transcript tail).
+  const workingKey = cols.working.map((a) => a.id).sort((x, y) => x - y).join(',');
+  const [nowLines, setNowLines] = useState({});
+  useEffect(() => {
+    if (!workingKey) { setNowLines({}); return undefined; }
+    let dead = false;
+    let t;
+    const poll = async () => {
+      try {
+        const r = await fetch(`/api/shepherd/now?ids=${workingKey}`, { credentials: 'include' });
+        if (r.ok && !dead) setNowLines((await r.json()).now || {});
+      } catch { /* keep the last lines */ }
+      if (!dead) t = setTimeout(poll, 15000);
+    };
+    poll();
+    return () => { dead = true; clearTimeout(t); };
+  }, [workingKey]);
+
   return (
     <div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 items-start">
@@ -257,7 +281,7 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
             </h2>
             <div className="px-2 pb-2 space-y-2 xl:overflow-y-auto">
               {cols[c.key].length === 0 && <p className="px-1 pb-1 text-xs text-gray-600">{c.empty}</p>}
-              {cols[c.key].map((a) => <Card key={a.id} agent={a} column={c.key} />)}
+              {cols[c.key].map((a) => <Card key={a.id} agent={a} column={c.key} now={nowLines[a.id]} />)}
               {c.key === 'finished' && quiet.length > 0 && (
                 <>
                   <button type="button" onClick={() => setShowQuiet((v) => !v)} aria-expanded={showQuiet} className="w-full text-left px-1 py-1 text-xs text-gray-500 hover:text-gray-300">

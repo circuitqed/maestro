@@ -275,6 +275,58 @@ export async function digest() {
   return { text: out.trim(), cost, at: new Date().toISOString() };
 }
 
+// --- "Now" lines for the board: what a WORKING agent is doing this minute -----------
+// Free (no model): the newest action in its transcript, i.e. its last tool call
+// ("Bash: npm test") or the first line of its last text. The shepherd only reads
+// agents whose turn ended, so without this a Working card shows a stale summary.
+const NOW_PY = `
+import json,sys
+last=None
+for l in sys.stdin:
+    try: r=json.loads(l)
+    except Exception: continue
+    if r.get('type')!='assistant' or r.get('isSidechain'): continue
+    c=(r.get('message') or {}).get('content')
+    if not isinstance(c,list): continue
+    for b in c:
+        if not isinstance(b,dict): continue
+        k=b.get('type')
+        if k=='tool_use':
+            inp=b.get('input') or {}
+            hint=inp.get('description') or inp.get('command') or inp.get('file_path') or inp.get('pattern') or inp.get('prompt') or ''
+            hint=' '.join(str(hint).split())
+            last={'kind':'tool','text':('%s: %s' % (b.get('name'), hint))[:200].rstrip(': '),'ts':r.get('timestamp','')}
+        elif k=='text' and b.get('text','').strip():
+            line=[x for x in b['text'].strip().split('\\n') if x.strip()][0]
+            last={'kind':'text','text':line.strip()[:200],'ts':r.get('timestamp','')}
+print(json.dumps(last))
+`;
+const nowCache = new Map(); // agentId -> { at, value }
+const NOW_TTL_MS = 12 * 1000;
+
+export async function nowLines(ids) {
+  const byId = new Map(getAgents().map((a) => [a.id, a]));
+  const out = {};
+  await Promise.all(ids.slice(0, 40).map(async (id) => {
+    const agent = byId.get(id);
+    if (!agent || ((agent.config || {}).provider || 'claude') !== 'claude') return;
+    const hit = nowCache.get(id);
+    if (hit && Date.now() - hit.at < NOW_TTL_MS) { if (hit.value) out[id] = hit.value; return; }
+    let value = null;
+    try {
+      const host = agent.host_id ? getHost(agent.host_id) : null;
+      const file = await resolveTranscriptFile(agent, host).catch(() => null);
+      if (file) {
+        const { stdout } = await execOnHost(host, `tail -n 200 ${shellQuote(file)} | python3 -c ${shellQuote(NOW_PY)}`, { timeout: 10000 });
+        value = JSON.parse(String(stdout).trim() || 'null');
+      }
+    } catch { value = hit ? hit.value : null; }
+    nowCache.set(id, { at: Date.now(), value });
+    if (value) out[id] = value;
+  }));
+  return out;
+}
+
 export function startShepherd() {
   ensureTable();
   setTimeout(() => tick().catch(() => {}), 90 * 1000);
