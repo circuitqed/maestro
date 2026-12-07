@@ -749,6 +749,7 @@ send/reply/forward/trash/spam tools are denied in that project's `.claude/settin
   (re-announced after 15 min). `email_triage`=`off` stops it.
 - `/api/agent/email/*` is refused to any agent but the triage one, and returns ids and
   decisions only, never card text (the shared agent token is spoofable by any dave agent).
+- Two passes (Dave, 2026-12-07): choosing a Decide option sends the agent back a reply draft as a Reply card (`maestro-email drafted`); only an approved draft reaches Gmail. "Decide one at a time" is a keyboard focus mode (1-4, l, s).
 - create_draft cannot set From: a Stanford card's draft is saved from Gmail and Dave picks
   the Stanford address when sending. After January 2027 Gmail cannot send as Stanford at all
   (Google removes "Send mail as" for outside addresses); Stanford bans third-party apps

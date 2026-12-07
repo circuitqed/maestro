@@ -8,8 +8,8 @@ import { useApp } from '../context/AppContext';
  */
 
 const COLUMNS = [
-  { kind: 'reply', title: 'Reply', hint: 'A draft is written. Save it to Drafts, then send it yourself.' },
-  { kind: 'decide', title: 'Decide', hint: 'A choice is needed. The suggested option is highlighted.' },
+  { kind: 'decide', title: 'Decide', hint: 'Pass 1: pick an option. A reply comes back under Reply as a draft.' },
+  { kind: 'reply', title: 'Reply', hint: 'Pass 2: read, edit, save to Gmail Drafts. You send it yourself.' },
   { kind: 'fyi', title: 'FYI', hint: 'Worth knowing; nothing to do.' },
   { kind: 'clear', title: 'Clear', hint: 'Safe to archive.' },
 ];
@@ -98,6 +98,9 @@ function Card({ card, onDecide, onReopen, busy }) {
         <p className="text-xs text-emerald-200/90 leading-relaxed"><span className="font-semibold">Suggest:</span> {card.recommendation}</p>
       )}
 
+      {result?.chosen && card.kind === 'reply' && card.status === 'open' && (
+        <p className="text-[11px] text-gray-500">You chose: <span className="text-gray-300">{result.chosen}</span>. Edit the draft or save it.</p>
+      )}
       {result && result.ok === false && card.status === 'open' && (
         <p className="text-xs text-red-300">The agent couldn't do that: {result.note || 'no reason given'}</p>
       )}
@@ -176,13 +179,47 @@ function Card({ card, onDecide, onReopen, busy }) {
   );
 }
 
+function DecideFocus({ cards, onDecide, onClose, busy }) {
+  const [i, setI] = useState(0);
+  const card = cards[Math.min(i, cards.length - 1)];
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); return; }
+      if (!card || busy) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= (card.options || []).length) { e.preventDefault(); onDecide(card.id, { type: 'option', option: card.options[n - 1].label }); }
+      else if (e.key === 'l') onDecide(card.id, { type: 'snooze' });
+      else if (e.key === 's') onDecide(card.id, { type: 'dismiss' });
+      else if (e.key === 'ArrowRight' || e.key === 'j') setI((x) => Math.min(x + 1, cards.length - 1));
+      else if (e.key === 'ArrowLeft' || e.key === 'k') setI((x) => Math.max(x - 1, 0));
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [card, cards.length, busy, onDecide, onClose]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-[6vh] px-3" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="w-full max-w-xl space-y-3">
+        <div className="flex items-center text-xs text-gray-400 gap-3">
+          <span>{cards.length ? `${Math.min(i, cards.length - 1) + 1} of ${cards.length} to decide` : 'All decided.'}</span>
+          <span className="hidden md:inline text-gray-500">1–4 pick · l later · s skip · ← → move · esc close</span>
+          <button type="button" onClick={onClose} className="ml-auto text-gray-300 hover:text-white px-2 py-1">Close</button>
+        </div>
+        {card ? <Card key={card.id} card={card} onDecide={onDecide} onReopen={() => {}} busy={busy} />
+          : <div className="rounded-lg border border-gray-700 bg-gray-900 p-6 text-sm text-gray-300">Nothing left to decide. Drafts for your choices will appear under Reply as the agent writes them.</div>}
+      </div>
+    </div>
+  );
+}
+
 export default function EmailBoard() {
   const { agents, openAgentView } = useApp();
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [showDone, setShowDone] = useState(false);
-  const [tab, setTab] = useState('reply'); // phones: one column at a time
+  const [tab, setTab] = useState('decide'); // phones: one column at a time
+  const [focus, setFocus] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -243,6 +280,7 @@ export default function EmailBoard() {
               {st.lastRequestedAt && (!st.lastPass?.at || st.lastRequestedAt > st.lastPass.at) ? ' · a check is running' : ''}
             </span>
             <span className="text-gray-600 hidden md:inline">every {st.intervalMin} min, {st.hours[0]}:00–{st.hours[1]}:00</span>
+            <Btn tone="primary" disabled={busy || !byKind('decide').some((c) => c.status === 'open')} onClick={() => setFocus(true)}>Decide one at a time</Btn>
             <Btn disabled={busy} onClick={() => run(() => post('/run'))}>Check now</Btn>
             {agent && <Btn tone="quiet" onClick={() => openAgentView(agent, 'chat')}>Open {agent.name}</Btn>}
           </>
@@ -251,6 +289,8 @@ export default function EmailBoard() {
         )}
         {err && <span className="text-red-400">{err}</span>}
       </div>
+
+      {focus && <DecideFocus cards={byKind('decide').filter((c) => c.status === 'open')} onDecide={onDecide} onClose={() => setFocus(false)} busy={busy} />}
 
       {/* Phones: one column at a time */}
       <div className="md:hidden flex gap-1 bg-gray-800 rounded-lg p-1">

@@ -171,10 +171,20 @@ export function pendingActions() {
   });
 }
 
-export function finishAction(id, { ok, note, draftId }) {
+export function finishAction(id, { ok, note, draftId, draft }) {
   const r = getDb().prepare('SELECT * FROM email_cards WHERE id = ?').get(id);
   if (!r) throw Object.assign(new Error(`no card ${id}`), { code: 'NO_TASK' });
   if (r.status !== 'queued') throw Object.assign(new Error(`card ${id} is ${r.status}, not waiting for you`), { code: 'FINISHED' });
+  // Two passes: a decision that needs a reply comes back as a Reply card holding the
+  // draft, for Dave to read and edit before anything lands in Gmail.
+  if (draft) {
+    let chosen = null;
+    try { const d = JSON.parse(r.decision || '{}'); chosen = d.option || d.text || null; } catch { /* none */ }
+    getDb().prepare(`UPDATE email_cards SET kind = 'reply', draft = ?, status = 'open', decision = NULL, decided_at = NULL,
+      result = ?, updated_at = ? WHERE id = ?`)
+      .run(clip(draft, 8000), JSON.stringify({ ok: true, chosen: clip(chosen, 300), note: clip(note, 500), at: now() }), now(), id);
+    return { id, status: 'open', kind: 'reply' };
+  }
   const result = JSON.stringify({ ok: !!ok, note: clip(note, 500), draftId: clip(draftId, 200), at: now() });
   // A failure goes back on the board with the reason, rather than vanishing.
   getDb().prepare('UPDATE email_cards SET status = ?, result = ?, updated_at = ? WHERE id = ?')

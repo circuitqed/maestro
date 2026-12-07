@@ -7,6 +7,8 @@
 #   maestro-email actions            Dave's decisions waiting for you (JSON)
 #   maestro-email done ID [NOTE] [--draft-id X]    you carried decision ID out
 #   maestro-email failed ID REASON   you could not; the card goes back on the board with REASON
+#   maestro-email drafted ID FILE [NOTE]   the reply text for decision ID, for Dave to review:
+#                                    the card comes back as a Reply card (nothing goes to Gmail yet)
 #   maestro-email pass-done [SCANNED] [CARDED] [NOTE]   end of a triage pass
 #
 # Only the agent Maestro marks as the triage agent may call these.
@@ -48,9 +50,13 @@ case "$cmd" in
     OK=$([ "$cmd" = done ] && echo 1 || echo 0) NOTE="$note" DRAFT="$draft" \
       json 'import json,os; print(json.dumps({"ok": os.environ["OK"]=="1", "note": os.environ["NOTE"] or None, "draftId": os.environ["DRAFT"] or None}))' \
       | call POST "/email/actions/$id" ;;
+  drafted)
+    id="${1:-}"; f="${2:-}"; [[ "$id" =~ ^[0-9]+$ ]] && [ -r "$f" ] || die "usage: maestro-email drafted ID FILE [NOTE]"
+    NOTE="${*:3}" F="$f" json 'import json,os; print(json.dumps({"ok": True, "draft": open(os.environ["F"]).read(), "note": os.environ["NOTE"] or None}))' \
+      | call POST "/email/actions/$id" ;;
   pass-done)
     S="${1:-}" C="${2:-}" N="${3:-}" json 'import json,os; print(json.dumps({"scanned": os.environ["S"] or None, "carded": os.environ["C"] or None, "note": os.environ["N"] or None}))' \
       | call POST /email/pass-done ;;
-  -h|--help|"") sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|"") sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command $cmd (maestro-email --help)" ;;
 esac
