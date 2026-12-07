@@ -45,6 +45,8 @@ import { startHarnessWatch } from './services/harnessWatch.js';
 import { startCacheKeepalive } from './services/cacheKeepalive.js';
 import { startSelfClear } from './services/selfClear.js';
 import { startYapPush } from './services/yapPush.js';
+import { initEmailTables, startEmailTriage } from './services/emailTriage.js';
+import emailRoutes from './routes/email.js';
 import { startAwsMeter } from './services/awsMeter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -124,6 +126,7 @@ app.use('/api/hosts', hostsRoutes);
 app.use('/api/usage', usageRoutes);  // browser-facing plan usage
 app.use('/api/transcribe', transcribeRoutes);  // chat mic: audio -> whisper on the mac mini
 app.use('/api/push', pushRoutes);
+app.use('/api/email', emailRoutes);  // email triage board (admin)
 app.use('/api/shepherd', shepherdRoutes);  // agent progress reviews + flags
 app.use('/api/spawn', spawnRoutes);  // idea box: one sentence -> a set-up, running agent  // Web Push subscriptions (phone notifications)
 app.use('/api/accounts', accountLoginRoutes);  // sign an extra Anthropic account in on a host
@@ -282,6 +285,7 @@ initDb().then(() => {
     startHarnessWatch({ registerAgent });
       // Agent-to-agent assignments: deliver queued work, report results back.
       initTaskTables();
+      initEmailTables();
       ensureAgentApiToken();
       startTaskRunner(5000);
       // Swarms. initSwarmItems is separate because swarm.js owns the money tables
@@ -302,6 +306,7 @@ initDb().then(() => {
       startSelfClear(5000);
       // yap posts addressed to an agent, pushed as a notice. See yapPush.js.
       startYapPush(15000);
+      startEmailTriage(30000);
       // AWS spend by project tag, metered from EC2 every 5 min (the bill is not readable).
       startAwsMeter();
   });

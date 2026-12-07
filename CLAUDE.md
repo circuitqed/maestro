@@ -732,6 +732,28 @@ Cloudflare kills any request whose origin has not answered in ~100s, a cut conne
 closes a write stream identically to a finished one, and over SSH the bytes in flight
 when a pipe dies never landed. Do not reimplement it per route.
 
+### Email board (triage agent)
+
+`services/emailTriage.js`, `routes/email.js` (admin), `EmailBoard.jsx` (dashboard **Email**
+tab, admin only). Agent 212 `email-triage` (/home/projects/email-triage, config
+`emailTriage: true`, no yap token, Gmail connector ON) reads Gmail (Stanford mail arrives
+by forward) and posts one card per thread: Reply (draft written), Decide (options, one
+default), FYI, Clear. Dave decides on the card; the agent carries it out. **Drafts only**:
+send/reply/forward/trash/spam tools are denied in that project's `.claude/settings.json`.
+
+- State lives in `email_cards`, not the agent: every pass starts with a cleared context
+  (selfClear with `at: 0`; a session with no transcript gets the prompt directly) and asks
+  `maestro-email known`. A handled thread reopens only when a newer message arrives.
+- Passes hourly 6:00-22:00 Pacific (`email_triage_interval_min`, `email_triage_hours`),
+  or "Check now". Queued decisions are announced to the agent when its turn has ended
+  (re-announced after 15 min). `email_triage`=`off` stops it.
+- `/api/agent/email/*` is refused to any agent but the triage one, and returns ids and
+  decisions only, never card text (the shared agent token is spoofable by any dave agent).
+- create_draft cannot set From: a Stanford card's draft is saved from Gmail and Dave picks
+  the Stanford address when sending. After January 2027 Gmail cannot send as Stanford at all
+  (Google removes "Send mail as" for outside addresses); Stanford bans third-party apps
+  with mailbox access (UIT, May 2026), so the agent cannot draft in the M365 mailbox either.
+
 ### Quick open: Cmd+K
 
 `AgentPalette.jsx`, mounted beside Layout in App.jsx. Cmd+K (Ctrl+K off a Mac) opens a

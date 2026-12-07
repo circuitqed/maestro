@@ -15,6 +15,7 @@ import { gatewayUsage } from '../services/gatewayUsage.js';
 import { tokenSpendForAgent } from '../services/tokenSpend.js';
 import { metered, billed, awsProjectFor } from '../services/awsMeter.js';
 import { requestClear, cancelClear } from '../services/selfClear.js';
+import { isTriageAgent, upsertCards, knownThreads, pendingActions, finishAction, passDone } from '../services/emailTriage.js';
 import {
   submitTask, getTask, acknowledgeTask, finishTask, cancelTask,
   inboxFor, outboxFor, listDelegates, config,
@@ -96,6 +97,21 @@ router.post('/clear', (req, res) => {
   res.json(requestClear(req.agent.id, resume));
 });
 router.delete('/clear', (req, res) => res.json({ cancelled: cancelClear(req.agent.id) }));
+
+// --- Email triage (maestro-email) --------------------------------------------------
+// Only the agent marked config.emailTriage may call these. They return thread ids and
+// Dave's decisions, never card text: see services/emailTriage.js.
+const triageOnly = (req, res, next) => (isTriageAgent(req.agent)
+  ? next() : res.status(403).json({ error: 'only the email triage agent may use this', code: 'NOT_PERMITTED' }));
+router.post('/email/cards', triageOnly, (req, res) => {
+  try { res.json(upsertCards(req.body && req.body.cards)); } catch (err) { fail(res, err); }
+});
+router.get('/email/known', triageOnly, (req, res) => res.json(knownThreads()));
+router.get('/email/actions', triageOnly, (req, res) => res.json(pendingActions()));
+router.post('/email/actions/:id', triageOnly, (req, res) => {
+  try { res.json(finishAction(Number(req.params.id), req.body || {})); } catch (err) { fail(res, err); }
+});
+router.post('/email/pass-done', triageOnly, (req, res) => res.json(passDone(req.body || {})));
 
 // --- Plan usage: the `/usage` equivalent, reachable from outside the TUI ---------
 //

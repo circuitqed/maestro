@@ -6,6 +6,7 @@ import ProjectCard from './ProjectCard';
 import AgentRow from './AgentRow';
 import HostsView from './HostsView';
 import BoardView from './BoardView';
+import EmailBoard from './EmailBoard';
 import { isUnresponsive } from '../lib/agentState';
 import AddAgentForm from './AddAgentForm';
 import SwarmRow from './SwarmRow';
@@ -255,7 +256,7 @@ function Dashboard() {
   const unresponsiveAgents = agents.filter((a) => notFav(a) && bucket(a) === 'unresponsive').sort(byRecency);
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const searching = terms.length > 0 && view !== 'hosts' && view !== 'board';
+  const searching = terms.length > 0 && view !== 'hosts' && view !== 'board' && view !== 'email';
   const boardFilter = terms.length > 0 && view === 'board';
   // Every term must appear somewhere; a hit in the name ranks above a hit elsewhere.
   const agentHay = (a) => [
@@ -283,7 +284,7 @@ function Dashboard() {
         <div className="flex items-center gap-1 bg-gray-800 rounded-lg p-1">
           <button
             onClick={() => setView('projects')}
-            className={`px-3 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
               view === 'projects'
                 ? 'bg-primary-600 text-white'
                 : 'text-gray-400 hover:text-white'
@@ -293,7 +294,7 @@ function Dashboard() {
           </button>
           <button
             onClick={() => setView('agents')}
-            className={`px-3 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
               view === 'agents'
                 ? 'bg-primary-600 text-white'
                 : 'text-gray-400 hover:text-white'
@@ -303,7 +304,7 @@ function Dashboard() {
           </button>
           <button
             onClick={() => setView('board')}
-            className={`px-3 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
               view === 'board'
                 ? 'bg-primary-600 text-white'
                 : 'text-gray-400 hover:text-white'
@@ -313,7 +314,7 @@ function Dashboard() {
           </button>
           <button
             onClick={() => setView('hosts')}
-            className={`px-3 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
               view === 'hosts'
                 ? 'bg-primary-600 text-white'
                 : 'text-gray-400 hover:text-white'
@@ -321,9 +322,21 @@ function Dashboard() {
           >
             Hosts
           </button>
+          {user?.role === 'admin' && (
+            <button
+              onClick={() => setView('email')}
+              className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+                view === 'email'
+                  ? 'bg-primary-600 text-white'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Email
+            </button>
+          )}
         </div>
 
-        {view !== 'hosts' && (
+        {view !== 'hosts' && view !== 'email' && (
           <div className="relative order-last basis-full md:order-none md:basis-auto md:flex-1 min-w-0 md:max-w-md md:mx-3">
             <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
@@ -442,8 +455,8 @@ function Dashboard() {
       )}
 
       {/* New agent from one sentence (services/spawn.js). Admin only, like the route. */}
-      {user?.role === 'admin' && <IdeaBox />}
-      {user?.role === 'admin' && <StatusDigest />}
+      {user?.role === 'admin' && view !== 'email' && <IdeaBox />}
+      {user?.role === 'admin' && view !== 'email' && <StatusDigest />}
 
       {/* Envelope requests come FIRST, above pending swarms. An agent waiting on an
           envelope cannot spawn anything at all, so this is the more blocking of the
@@ -661,6 +674,7 @@ function Dashboard() {
       )}
 
       {view === 'hosts' && <HostsView />}
+      {view === 'email' && user?.role === 'admin' && <EmailBoard />}
     </div>
   );
 }

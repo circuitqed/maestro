@@ -33,10 +33,17 @@ export const DEFAULT_RESUME =
 
 const pending = new Map(); // agentId -> { at, resume }
 
-export function requestClear(agentId, resume) {
+// `at` is the moment after which the caller's turn must have ended. An agent asking
+// for itself passes nothing (now: the reply it is still writing must finish). A
+// scheduler clearing an idle agent passes 0: any ended turn will do.
+export function requestClear(agentId, resume, { at = Date.now() } = {}) {
   const text = String(resume || '').trim() || DEFAULT_RESUME;
-  pending.set(agentId, { at: Date.now(), resume: text.slice(0, MAX_RESUME) });
+  pending.set(agentId, { at, queuedAt: Date.now(), resume: text.slice(0, MAX_RESUME) });
   return { queued: true, expiresInMin: EXPIRE_MS / 60000 };
+}
+
+export function clearPending(agentId) {
+  return pending.has(agentId);
 }
 
 export function cancelClear(agentId) {
@@ -75,7 +82,7 @@ async function attempt(agentId, req) {
 
 async function tick() {
   for (const [agentId, req] of pending) {
-    if (Date.now() - req.at > EXPIRE_MS) {
+    if (Date.now() - (req.queuedAt || req.at) > EXPIRE_MS) {
       pending.delete(agentId);
       console.log(`self-clear: request from agent ${agentId} expired unexecuted`);
       continue;

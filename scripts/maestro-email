@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# maestro-email — the email triage agent's side of Maestro's email board.
+#
+#   maestro-email known              threads that already have cards (JSON: thread_id, status, received_at)
+#   maestro-email post FILE          add/update cards from a JSON file: {"cards":[...]} or [...]
+#                                    (FILE "-" reads stdin). Fields: see PASS.md.
+#   maestro-email actions            Dave's decisions waiting for you (JSON)
+#   maestro-email done ID [NOTE] [--draft-id X]    you carried decision ID out
+#   maestro-email failed ID REASON   you could not; the card goes back on the board with REASON
+#   maestro-email pass-done [SCANNED] [CARDED] [NOTE]   end of a triage pass
+#
+# Only the agent Maestro marks as the triage agent may call these.
+set -euo pipefail
+if [ -z "${MAESTRO_URL:-}" ] && [ -r "$HOME/.maestro/env" ]; then . "$HOME/.maestro/env"; fi
+BASE="${MAESTRO_URL:-http://localhost:7007}"
+TOKEN_FILE="${MAESTRO_AGENT_TOKEN_FILE:-$HOME/.maestro/agent-token}"
+die() { printf '%s\n' "$*" >&2; exit 1; }
+[ -r "$TOKEN_FILE" ] || die "no agent token at $TOKEN_FILE"
+SESSION="${MAESTRO_SESSION:-}"
+if [ -z "$SESSION" ] && [ -n "${TMUX:-}" ]; then SESSION="$(tmux display-message -p '#S' 2>/dev/null || true)"; fi
+[ -n "$SESSION" ] || die "cannot tell which agent this is: not inside tmux and no MAESTRO_SESSION set"
+
+call() { # METHOD PATH [body on stdin]
+  local m="$1" p="$2"
+  if [ "$m" = GET ]; then
+    curl -sS --fail-with-body -X GET "$BASE/api/agent$p" -H "X-Maestro-Agent-Token: $(cat "$TOKEN_FILE")" -H "X-Maestro-Session: $SESSION"
+  else
+    curl -sS --fail-with-body -X "$m" "$BASE/api/agent$p" -H "X-Maestro-Agent-Token: $(cat "$TOKEN_FILE")" \
+      -H "X-Maestro-Session: $SESSION" -H 'Content-Type: application/json' --data-binary @-
+  fi
+  echo
+}
+json() { python3 -c "$1" "${@:2}"; }
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  known) call GET /email/known ;;
+  actions) call GET /email/actions ;;
+  post)
+    f="${1:-}"; [ -n "$f" ] || die "usage: maestro-email post FILE"
+    if [ "$f" = - ]; then src="$(cat)"; else src="$(cat "$f")"; fi
+    printf '%s' "$src" | json 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d if isinstance(d,dict) else {"cards":d}))' | call POST /email/cards ;;
+  done|failed)
+    id="${1:-}"; [[ "$id" =~ ^[0-9]+$ ]] || die "usage: maestro-email $cmd ID ..."; shift
+    note=""; draft=""
+    while [ $# -gt 0 ]; do case "$1" in --draft-id) draft="${2:-}"; shift 2 ;; *) note="${note:+$note }$1"; shift ;; esac; done
+    [ "$cmd" = failed ] && [ -z "$note" ] && die "say why: maestro-email failed ID REASON"
+    OK=$([ "$cmd" = done ] && echo 1 || echo 0) NOTE="$note" DRAFT="$draft" \
+      json 'import json,os; print(json.dumps({"ok": os.environ["OK"]=="1", "note": os.environ["NOTE"] or None, "draftId": os.environ["DRAFT"] or None}))' \
+      | call POST "/email/actions/$id" ;;
+  pass-done)
+    S="${1:-}" C="${2:-}" N="${3:-}" json 'import json,os; print(json.dumps({"scanned": os.environ["S"] or None, "carded": os.environ["C"] or None, "note": os.environ["N"] or None}))' \
+      | call POST /email/pass-done ;;
+  -h|--help|"") sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command $cmd (maestro-email --help)" ;;
+esac
