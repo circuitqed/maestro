@@ -732,6 +732,18 @@ Cloudflare kills any request whose origin has not answered in ~100s, a cut conne
 closes a write stream identically to a finished one, and over SSH the bytes in flight
 when a pipe dies never landed. Do not reimplement it per route.
 
+### Secret submitter: `maestro-secret`
+
+`services/secrets.js`, `routes/secrets.js` (admin), `Secrets.jsx`. An agent runs
+`maestro-secret request NAME ~/.config/<svc>/<file> "what for"`; an amber card appears at
+the top of the dashboard with a password box; Dave pastes, Maestro writes the file on the
+agent's host over ssh **stdin** (umask 077, temp + mv, mode 600) and tells the agent the
+path and an 8-hex sha256 prefix. Header menu -> **Store a secret** does the same unasked
+(choose machine, path, optionally the agent to tell). The value is never in the DB, logs,
+argv, a pane or chat; only path, time and fingerprint are kept. Paths must be `~/...`,
+no `..`, not `~/.ssh/` or shell rc files; an existing file is kept unless replace was asked.
+Complements claim links (services that issue their own credentials).
+
 ### Email board (triage agent)
 
 `services/emailTriage.js`, `routes/email.js` (admin), `EmailBoard.jsx` (dashboard **Email**

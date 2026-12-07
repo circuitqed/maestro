@@ -47,6 +47,8 @@ import { startSelfClear } from './services/selfClear.js';
 import { startYapPush } from './services/yapPush.js';
 import { initEmailTables, startEmailTriage } from './services/emailTriage.js';
 import emailRoutes from './routes/email.js';
+import secretRoutes from './routes/secrets.js';
+import { initSecretTables } from './services/secrets.js';
 import { startAwsMeter } from './services/awsMeter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -126,6 +128,7 @@ app.use('/api/hosts', hostsRoutes);
 app.use('/api/usage', usageRoutes);  // browser-facing plan usage
 app.use('/api/transcribe', transcribeRoutes);  // chat mic: audio -> whisper on the mac mini
 app.use('/api/push', pushRoutes);
+app.use('/api/secrets', secretRoutes);  // secret submitter (admin)
 app.use('/api/email', emailRoutes);  // email triage board (admin)
 app.use('/api/shepherd', shepherdRoutes);  // agent progress reviews + flags
 app.use('/api/spawn', spawnRoutes);  // idea box: one sentence -> a set-up, running agent  // Web Push subscriptions (phone notifications)
@@ -286,6 +289,7 @@ initDb().then(() => {
       // Agent-to-agent assignments: deliver queued work, report results back.
       initTaskTables();
       initEmailTables();
+      initSecretTables();
       ensureAgentApiToken();
       startTaskRunner(5000);
       // Swarms. initSwarmItems is separate because swarm.js owns the money tables

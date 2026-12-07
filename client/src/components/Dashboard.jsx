@@ -7,6 +7,7 @@ import AgentRow from './AgentRow';
 import HostsView from './HostsView';
 import BoardView from './BoardView';
 import EmailBoard from './EmailBoard';
+import { SecretRequests } from './Secrets';
 import { isUnresponsive } from '../lib/agentState';
 import AddAgentForm from './AddAgentForm';
 import SwarmRow from './SwarmRow';
@@ -455,6 +456,7 @@ function Dashboard() {
       )}
 
       {/* New agent from one sentence (services/spawn.js). Admin only, like the route. */}
+      {user?.role === 'admin' && <SecretRequests />}
       {user?.role === 'admin' && view !== 'email' && <IdeaBox />}
       {user?.role === 'admin' && view !== 'email' && <StatusDigest />}
 

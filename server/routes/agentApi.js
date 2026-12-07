@@ -15,6 +15,7 @@ import { gatewayUsage } from '../services/gatewayUsage.js';
 import { tokenSpendForAgent } from '../services/tokenSpend.js';
 import { metered, billed, awsProjectFor } from '../services/awsMeter.js';
 import { requestClear, cancelClear } from '../services/selfClear.js';
+import { requestSecret, requestStatus } from '../services/secrets.js';
 import { isTriageAgent, upsertCards, knownThreads, pendingActions, finishAction, passDone } from '../services/emailTriage.js';
 import {
   submitTask, getTask, acknowledgeTask, finishTask, cancelTask,
@@ -97,6 +98,14 @@ router.post('/clear', (req, res) => {
   res.json(requestClear(req.agent.id, resume));
 });
 router.delete('/clear', (req, res) => res.json({ cancelled: cancelClear(req.agent.id) }));
+
+// --- Secrets (maestro-secret): ask Dave for one; he pastes it in Maestro, it lands in a file.
+router.post('/secrets', (req, res) => {
+  try { res.json(requestSecret(req.agent, req.body || {})); } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+router.get('/secrets/:id', (req, res) => {
+  try { res.json(requestStatus(req.agent, Number(req.params.id))); } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
 
 // --- Email triage (maestro-email) --------------------------------------------------
 // Only the agent marked config.emailTriage may call these. They return thread ids and
