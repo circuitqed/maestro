@@ -476,7 +476,7 @@ function Dashboard() {
       {/* Agents stopped on a prompt only a person can answer (permission, question,
           dialog). Above both views, never collapsed, oldest first: each one is
           blocked until someone opens it, and nothing else on the page says so. */}
-      {waitingAgents.length > 0 && view !== 'board' && (
+      {waitingAgents.length > 0 && view !== 'board' && view !== 'email' && (
         <Section title="Needs you" count={waitingAgents.length} variant="waiting">
           <div className="space-y-2">
             {waitingAgents.map((agent) => (

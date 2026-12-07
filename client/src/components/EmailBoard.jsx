@@ -69,6 +69,7 @@ function Card({ card, onDecide, onReopen, busy }) {
   const [telling, setTelling] = useState(false);
   const [say, setSay] = useState('');
   const [showDraft, setShowDraft] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
   useEffect(() => { if (!editing) setDraft(card.draft || ''); }, [card.draft, editing]);
 
   const result = useMemo(() => { try { return card.result ? JSON.parse(card.result) : null; } catch { return null; } }, [card.result]);
@@ -89,7 +90,10 @@ function Card({ card, onDecide, onReopen, busy }) {
       <div className="text-sm font-medium text-gray-100 leading-snug">
         {card.link ? <a href={card.link} target="_blank" rel="noreferrer" className="hover:underline">{card.subject || '(no subject)'}</a> : (card.subject || '(no subject)')}
       </div>
-      {card.summary && <p className="text-xs text-gray-400 leading-relaxed whitespace-pre-line">{card.summary}</p>}
+      {card.summary && (
+        <p onClick={() => setShowSummary((v) => !v)} title={showSummary ? '' : 'Tap to read all'}
+          className={`text-xs text-gray-400 leading-relaxed whitespace-pre-line cursor-pointer ${showSummary ? '' : 'line-clamp-3'}`}>{card.summary}</p>
+      )}
       {card.recommendation && !done && (
         <p className="text-xs text-emerald-200/90 leading-relaxed"><span className="font-semibold">Suggest:</span> {card.recommendation}</p>
       )}
@@ -104,8 +108,9 @@ function Card({ card, onDecide, onReopen, busy }) {
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={Math.min(14, Math.max(5, draft.split('\n').length + 1))}
             className="w-full rounded-md bg-gray-950 border border-gray-700 p-2 text-base md:text-xs text-gray-100 font-mono leading-relaxed focus:outline-none focus:border-primary-500" />
         ) : (
-          <button type="button" onClick={() => setShowDraft((s) => !s)} className="block w-full text-left">
-            <pre className={`whitespace-pre-wrap text-xs text-gray-300 bg-gray-950/60 border border-gray-800 rounded-md p-2 font-sans leading-relaxed ${showDraft ? '' : 'line-clamp-4'}`}>{card.draft}</pre>
+          <button type="button" onClick={() => setShowDraft((s) => !s)} className="block w-full text-left bg-gray-950/60 border border-gray-800 rounded-md p-2">
+            <div className={`whitespace-pre-wrap text-xs text-gray-300 leading-relaxed ${showDraft ? '' : 'line-clamp-4'}`}>{card.draft}</div>
+            <div className="mt-1 text-[11px] text-gray-500">{showDraft ? 'less ▴' : 'Show the whole draft ▾'}</div>
           </button>
         )
       )}
@@ -149,9 +154,13 @@ function Card({ card, onDecide, onReopen, busy }) {
               ? <><Btn tone="primary" disabled={busy} onClick={() => act('draft', { text: draft })}>Save edited draft</Btn><Btn tone="quiet" onClick={() => setEditing(false)}>Cancel</Btn></>
               : <><Btn tone="primary" disabled={busy} onClick={() => act('draft', { text: card.draft })}>Save draft</Btn><Btn onClick={() => { setEditing(true); setShowDraft(true); }}>Edit</Btn></>)}
             {(card.kind === 'fyi' || card.kind === 'clear') && <Btn tone="primary" disabled={busy} onClick={() => act('archive')}>Archive</Btn>}
-            {!editing && <Btn disabled={busy} onClick={() => setTelling((t) => !t)}>Tell agent…</Btn>}
-            {!editing && <Btn tone="quiet" disabled={busy} onClick={() => act('snooze')} title="Hide until 8 am tomorrow">Later</Btn>}
-            {!editing && <Btn tone="quiet" disabled={busy} onClick={() => act('dismiss')} title="Remove from the board; the email stays where it is">Skip</Btn>}
+            {!editing && <Btn disabled={busy} onClick={() => setTelling((t) => !t)} title="Tell the agent what to do with this one">Tell…</Btn>}
+            {!editing && (
+              <span className="ml-auto flex">
+                <Btn tone="quiet" disabled={busy} onClick={() => act('snooze')} title="Hide until 8 am tomorrow">Later</Btn>
+                <Btn tone="quiet" disabled={busy} onClick={() => act('dismiss')} title="Remove from the board; the email stays where it is">Skip</Btn>
+              </span>
+            )}
           </div>
           {telling && (
             <div className="flex gap-1.5">
@@ -210,7 +219,7 @@ export default function EmailBoard() {
     const openClear = col.kind === 'clear' ? list.filter((c) => c.status === 'open').length : 0;
     return (
       <section key={col.kind} className="min-w-0">
-        <header className="flex items-center gap-2 mb-2">
+        <header className="flex items-center gap-2 mb-2 min-h-[28px]">
           <h3 className="text-sm font-semibold text-gray-200">{col.title}</h3>
           <span className="text-xs text-gray-500 tabular-nums">{list.length}</span>
           {openClear > 0 && <span className="ml-auto"><Btn tone="primary" disabled={busy} onClick={clearAll}>Archive all {openClear}</Btn></span>}
@@ -233,7 +242,7 @@ export default function EmailBoard() {
               {st.lastPass?.at ? <>Last check {ago(st.lastPass.at)} ago{st.lastPass.scanned ? ` · ${st.lastPass.scanned} threads read` : ''}</> : 'No check finished yet'}
               {st.lastRequestedAt && (!st.lastPass?.at || st.lastRequestedAt > st.lastPass.at) ? ' · a check is running' : ''}
             </span>
-            <span className="text-gray-600">every {st.intervalMin} min, {st.hours[0]}:00–{st.hours[1]}:00</span>
+            <span className="text-gray-600 hidden md:inline">every {st.intervalMin} min, {st.hours[0]}:00–{st.hours[1]}:00</span>
             <Btn disabled={busy} onClick={() => run(() => post('/run'))}>Check now</Btn>
             {agent && <Btn tone="quiet" onClick={() => openAgentView(agent, 'chat')}>Open {agent.name}</Btn>}
           </>
