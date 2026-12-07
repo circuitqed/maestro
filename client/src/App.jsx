@@ -2,6 +2,7 @@ import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import LoginForm from './components/LoginForm';
 import Layout from './components/Layout';
+import AgentPalette from './components/AgentPalette';
 
 function AppContent() {
   const { authenticated, setupRequired, loading } = useApp();
@@ -21,7 +22,12 @@ function AppContent() {
     return <LoginForm />;
   }
 
-  return <Layout />;
+  return (
+    <>
+      <Layout />
+      <AgentPalette />
+    </>
+  );
 }
 
 function App() {

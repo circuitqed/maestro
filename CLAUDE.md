@@ -732,6 +732,19 @@ Cloudflare kills any request whose origin has not answered in ~100s, a cut conne
 closes a write stream identically to a finished one, and over SSH the bytes in flight
 when a pipe dies never landed. Do not reimplement it per route.
 
+### Quick open: Cmd+K
+
+`AgentPalette.jsx`, mounted beside Layout in App.jsx. Cmd+K (Ctrl+K off a Mac) opens a
+Spotlight-style box: type part of a name, Enter opens the chat (terminal for providers
+without one), Shift+Enter the terminal. Matches name, tmux session, project and host
+(exact > prefix > word start > substring > initials, so "lpi" finds
+lab-purchasing-inventory); then agents that need Dave, then recent activity. Empty, it
+lists the last 12 opened (localStorage `paletteRecent`). A stopped agent is started
+first. Ctrl+K inside an xterm is left alone (kill-line in a shell and in Claude's
+composer); Cmd+K works everywhere. The listener is on window in the capture phase so
+xterm and textareas never see it; its Esc is preventDefault'ed so the board overlay's
+Esc handler doesn't also close the agent.
+
 ### Hosts tab
 
 A third dashboard view beside Projects and Agents (`HostsView.jsx`), because the
