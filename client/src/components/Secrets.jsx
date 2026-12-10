@@ -17,14 +17,20 @@ async function call(path, body) {
   return j;
 }
 
-function SecretInput({ value, onChange, multiline, autoFocus }) {
+function SecretInput({ value, onChange, multiline, autoFocus, onMultiline }) {
   const cls = 'w-full rounded-md bg-gray-950 border border-gray-700 px-2 py-1.5 text-base md:text-sm text-gray-100 font-mono focus:outline-none focus:border-primary-500';
   // A textarea for PEM keys and env files; masked with -webkit-text-security where supported.
   return multiline
     ? <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={5} autoFocus={autoFocus} spellCheck={false}
         autoComplete="off" autoCorrect="off" autoCapitalize="none" data-1p-ignore data-lpignore="true"
         className={cls} style={{ WebkitTextSecurity: 'disc' }} placeholder="Paste here" />
+    // A password field drops line breaks, which silently ruined a pasted credentials file
+    // and an OAuth id + secret (2026-12-10): a multi-line paste switches to the textarea.
     : <input type="password" value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}
+        onPaste={(e) => {
+          const t = e.clipboardData && e.clipboardData.getData('text');
+          if (onMultiline && t && /[\r\n]/.test(t.replace(/[\r\n]+$/, ''))) { e.preventDefault(); onChange(t); onMultiline(); }
+        }}
         autoComplete="new-password" data-1p-ignore data-lpignore="true" className={cls} placeholder="Paste here" />;
 }
 
@@ -50,7 +56,7 @@ function RequestCard({ req, onDone }) {
         Will be written to <code className="text-gray-300">{req.file_path}</code> on {req.host_name || 'oracle'} (readable only by that user)
         {req.replace_ok ? ', replacing what is there' : ''}. It never goes into the agent's chat.
       </p>
-      <SecretInput value={value} onChange={setValue} multiline={multi} />
+      <SecretInput value={value} onChange={setValue} multiline={multi} onMultiline={() => setMulti(true)} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy || !value} onClick={store}
           className="px-3 py-1.5 text-xs rounded-md bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-40">Store</button>
@@ -151,7 +157,7 @@ export function StoreSecretDialog({ onClose }) {
               {multi ? 'Single line' : 'Several lines'}
             </button>
           </div>
-          <SecretInput value={value} onChange={setValue} multiline={multi} autoFocus />
+          <SecretInput value={value} onChange={setValue} multiline={multi} autoFocus onMultiline={() => setMulti(true)} />
         </div>
         <label className="flex items-center gap-2 text-xs text-gray-400">
           <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Replace the file if it exists
