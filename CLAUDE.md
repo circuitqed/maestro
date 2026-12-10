@@ -771,8 +771,8 @@ send/reply/forward/trash/spam tools are denied in that project's `.claude/settin
 
 Full-admin Cloudflare, Tailscale and AWS credentials live only in `/home/maestro/.config/`
 (Linux user `maestro`, home 700, groups docker + projects, CloudPanel deny in
-`/etc/sudoers.d/zz-maestro`), held by agent `fleet-admin` (host `oracle-maestro`, id 14,
-dir `/home/maestro/fleet-admin`, rules in its AGENTS.md). Everyone else gets narrow
+`/etc/sudoers.d/zz-maestro`), held by agent `maestro-admin` (host `oracle-maestro`, id 14,
+dir `/home/maestro/maestro-admin`, rules in its AGENTS.md). Everyone else gets narrow
 credentials from it. Not ~dave: ~50 agents run as dave, including email-triage, which
 reads strangers' mail. **Gap:** `dave` is in the docker group (root-equivalent), so a dave
 agent can still reach /home/maestro through a container; the isolation is only real once
