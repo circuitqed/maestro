@@ -68,7 +68,7 @@ export async function issueClaim({ kind = 'claude-gateway', forWhom = '', name =
     // Merges YAP_URL/YAP_TOKEN into that session's own settings env; restart claude after.
     const ps = withGateway
       // New session from nothing: own config dir + own working folder, then start claude.
-      ? `$c="$HOME\\${cfg}";$w="$HOME\\${cfg.replace(/^\./, '')}-work";mkdir -Force $c,$w|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile "$c\\settings.json";$env:CLAUDE_CONFIG_DIR=$c;cd $w;claude`
+      ? `$c="$HOME\\${cfg}";$w="$HOME\\${cfg.replace(/^\./, '')}-work";New-Item -ItemType Directory -Force -Path $c,$w|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile "$c\\settings.json";$env:CLAUDE_CONFIG_DIR=$c;cd $w;claude`
       : `$f="$HOME\\${cfg}\\settings.json";$s=Get-Content $f -Raw|ConvertFrom-Json;if(-not $s.env){$s|Add-Member -Force env ([pscustomobject]@{})};$y=Invoke-RestMethod -Method Post "${url}/redeem";foreach($p in $y.env.PSObject.Properties){$s.env|Add-Member -Force $p.Name $p.Value};$s|ConvertTo-Json -Depth 9|Set-Content $f;"yap added: restart claude"`;
     return { url, expiresAt: new Date(c.expiresAt).toISOString(), powershell: ps };
   }
@@ -82,7 +82,7 @@ export async function issueClaim({ kind = 'claude-gateway', forWhom = '', name =
   const url = `${baseUrl}/api/claim/${id}`;
   // Its own CLAUDE_CONFIG_DIR, set for that window only: conversations, settings and state
   // stay apart from whoever else runs claude under the same Windows login (2026-12-11).
-  const ps = `$c="$HOME\\.claude-gateway";mkdir -Force $c|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile "$c\\settings.json";$env:CLAUDE_CONFIG_DIR=$c;claude`;
+  const ps = `$c="$HOME\\.claude-gateway";New-Item -ItemType Directory -Force -Path $c|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile "$c\\settings.json";$env:CLAUDE_CONFIG_DIR=$c;claude`;
   return { url, expiresAt: new Date(c.expiresAt).toISOString(), powershell: ps };
 }
 
