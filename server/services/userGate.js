@@ -26,6 +26,8 @@ const ALLOW = [
   ['POST', /^\/api\/transcribe$/],
   ['*', /^\/api\/push\//],
   ['GET', /^\/api\/view\//],
+  ['GET', /^\/api\/claim\/[A-Za-z0-9_-]+$/],
+  ['POST', /^\/api\/claim\/[A-Za-z0-9_-]+\/redeem$/],
   ['GET', /^\/api\/hosts$/], // names only, see below
 ];
 

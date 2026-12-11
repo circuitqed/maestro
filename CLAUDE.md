@@ -750,8 +750,9 @@ Complements claim links (services that issue their own credentials).
 not on the tailnet), e.g. a lab measurement PC. Admin `POST /api/claims {for}` returns a
 link (256-bit id, 30 min, in memory only) plus a PowerShell one-liner. Kind
 `claude-gateway` serves the Stanford gateway env as a Claude settings file, which the
-one-liner saves to `~\.config\claude-gateway\settings.json` and passes to
-`claude --settings <file> --continue`, so only that session uses it, not the machine.
+one-liner saves as `~\.claude-gateway\settings.json` and starts claude with
+`CLAUDE_CONFIG_DIR` pointed there (that window only), so the session's settings,
+conversations and state stay apart from anyone else's claude on the same login.
 GET is a manifest that never consumes; the first POST `/redeem` returns the body; a
 second is refused (410), logged and pushed to admins. Cloudflare Access app
 "maestro one-time claim links" bypasses `/api/claim` (the id is the authority).

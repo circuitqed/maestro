@@ -22,7 +22,7 @@ const GATEWAY_SETTINGS = '/home/dave/.claude-accts/stanford-api/settings.json';
 const KINDS = {
   'claude-gateway': {
     about: 'Claude Code settings for the Stanford AI gateway (base URL, key, models). Use with `claude --settings <file>` so only that session uses it.',
-    file: '~/.config/claude-gateway/settings.json',
+    file: '~/.claude-gateway/settings.json',
     body() {
       const env = JSON.parse(fs.readFileSync(GATEWAY_SETTINGS, 'utf8')).env || {};
       const keep = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL'];
@@ -45,7 +45,9 @@ export function issueClaim({ kind = 'claude-gateway', forWhom = '' } = {}, baseU
   claims.set(id, c);
   logActivity('claim_issued', null, null, `one-time ${kind} link issued for ${c.for || '(unnamed)'}`);
   const url = `${baseUrl}/api/claim/${id}`;
-  const ps = `$d="$HOME\\.config\\claude-gateway";$f="$d\\settings.json";mkdir -Force $d|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile $f;claude --settings $f --continue`;
+  // Its own CLAUDE_CONFIG_DIR, set for that window only: conversations, settings and state
+  // stay apart from whoever else runs claude under the same Windows login (2026-12-11).
+  const ps = `$c="$HOME\\.claude-gateway";mkdir -Force $c|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile "$c\\settings.json";$env:CLAUDE_CONFIG_DIR=$c;claude`;
   return { url, expiresAt: new Date(c.expiresAt).toISOString(), powershell: ps };
 }
 
