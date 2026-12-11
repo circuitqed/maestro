@@ -15,7 +15,7 @@ import { gatewayUsage } from '../services/gatewayUsage.js';
 import { tokenSpendForAgent } from '../services/tokenSpend.js';
 import { metered, billed, awsProjectFor } from '../services/awsMeter.js';
 import { requestClear, cancelClear } from '../services/selfClear.js';
-import { requestSecret, requestStatus } from '../services/secrets.js';
+import { requestSecret, requestStatus, isIssuer, pendingForIssuer, fulfilByIssuer } from '../services/secrets.js';
 import { isTriageAgent, upsertCards, knownThreads, pendingActions, finishAction, passDone } from '../services/emailTriage.js';
 import {
   submitTask, getTask, acknowledgeTask, finishTask, cancelTask,
@@ -102,6 +102,14 @@ router.delete('/clear', (req, res) => res.json({ cancelled: cancelClear(req.agen
 // --- Secrets (maestro-secret): ask Dave for one; he pastes it in Maestro, it lands in a file.
 router.post('/secrets', (req, res) => {
   try { res.json(requestSecret(req.agent, req.body || {})); } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+// The issuer (maestro-admin) only: see pending cards and fill one. See isIssuer().
+const issuerOnly = (req, res, next) => (isIssuer(req.agent, req.get('X-Maestro-Issuer-Token'))
+  ? next() : res.status(403).json({ error: 'only the secrets issuer may do this', code: 'NOT_PERMITTED' }));
+router.get('/secrets-pending', issuerOnly, (req, res) => res.json(pendingForIssuer()));
+router.post('/secrets/:id/fulfil', issuerOnly, async (req, res) => {
+  try { res.json(await fulfilByIssuer(req.agent, Number(req.params.id), req.body && req.body.value)); }
+  catch (err) { res.status(err.status || 500).json({ error: err.message }); }
 });
 router.get('/secrets/:id', (req, res) => {
   try { res.json(requestStatus(req.agent, Number(req.params.id))); } catch (err) { res.status(err.status || 500).json({ error: err.message }); }

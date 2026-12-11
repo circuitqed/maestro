@@ -18,7 +18,7 @@
  * replace (shown on the card).
  */
 import crypto from 'crypto';
-import { getDb, getAgent, getHost, getHosts, logActivity } from './db.js';
+import { getDb, getAgent, getHost, getHosts, logActivity, getSetting } from './db.js';
 import { execOnHostWithInput, isRemote, shellQuote } from './hosts.js';
 import { deliverWhenSafe } from './inject.js';
 import { turnState, hasDraft } from './cacheKeepalive.js';
@@ -82,6 +82,33 @@ export function listRequests() {
     LEFT JOIN agents a ON a.id = s.agent_id LEFT JOIN hosts h ON h.id = s.host_id
     WHERE s.status = 'pending' OR s.created_at > datetime('now', '-7 days')
     ORDER BY s.id DESC`).all();
+}
+
+// --- The issuer: one agent (maestro-admin, Linux user maestro) may fill pending cards ---
+// It mints narrow credentials (a Tailscale auth key, a scoped Cloudflare token) and hands
+// them to the agent that asked, the same way Dave's paste would. Two checks, because the
+// shared agent token plus X-Maestro-Session is spoofable by any agent running as dave:
+// config.secretsIssuer on the agent AND a second token (setting secrets_issuer_token)
+// that lives only in the issuer's own home (~/.maestro/issuer-token, mode 600).
+export function isIssuer(agent, presented) {
+  if (!agent || !agent.config || agent.config.secretsIssuer !== true) return false;
+  const want = getSetting('secrets_issuer_token');
+  if (!want || typeof presented !== 'string' || presented.length !== want.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(want));
+}
+
+/** Pending cards, for the issuer: who asked, where it goes, what for. Never values. */
+export function pendingForIssuer() {
+  return getDb().prepare(`
+    SELECT s.id, s.name, s.about, s.file_path, s.created_at, a.name AS agent_name, h.name AS host_name
+    FROM secret_requests s LEFT JOIN agents a ON a.id = s.agent_id LEFT JOIN hosts h ON h.id = s.host_id
+    WHERE s.status = 'pending' ORDER BY s.id`).all();
+}
+
+export async function fulfilByIssuer(issuer, id, value) {
+  const out = await fulfil(id, value);
+  logActivity('secret_issued', null, issuer.id, `${issuer.name} filled secret request #${id}`);
+  return out;
 }
 
 export function cancelRequest(id) {
