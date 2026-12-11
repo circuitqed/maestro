@@ -18,9 +18,10 @@ publicClaims.post('/:id/redeem', (req, res) => {
 // Admin: issue a link.
 export const adminClaims = express.Router();
 adminClaims.use(requireAuth, requireAdmin);
-adminClaims.post('/', (req, res) => {
+adminClaims.post('/', async (req, res) => {
   try {
-    const base = (req.body && req.body.base) || 'https://maestro.lazybrains.com';
-    res.json(issueClaim({ kind: req.body && req.body.kind, forWhom: req.body && req.body.for }, base));
+    const b = req.body || {};
+    const base = b.base || 'https://maestro.lazybrains.com';
+    res.json(await issueClaim({ kind: b.kind, forWhom: b.for, name: b.name, dir: b.dir }, base));
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });

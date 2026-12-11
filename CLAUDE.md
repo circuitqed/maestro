@@ -754,7 +754,9 @@ one-liner saves as `~\.claude-gateway\settings.json` and starts claude with
 `CLAUDE_CONFIG_DIR` pointed there (that window only), so the session's settings,
 conversations and state stay apart from anyone else's claude on the same login.
 GET is a manifest that never consumes; the first POST `/redeem` returns the body; a
-second is refused (410), logged and pushed to admins. Cloudflare Access app
+second is refused (410), logged and pushed to admins. Kind `yap` (`{kind:'yap', name:
+'owner/agent', dir:'.claude-xyz'}`) mints the identity on lithium at issue time and its
+one-liner merges `YAP_URL`/`YAP_TOKEN` into that session's settings env (restart claude). Cloudflare Access app
 "maestro one-time claim links" bypasses `/api/claim` (the id is the authority).
 
 ### Email board (triage agent)

@@ -11,6 +11,9 @@
  */
 import crypto from 'crypto';
 import fs from 'fs';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 import { logActivity } from './db.js';
 import { sendToAll } from './push.js';
 
@@ -34,9 +37,33 @@ const KINDS = {
   },
 };
 
+// 'yap': mint a yap identity on lithium at issue time; the token waits in memory for the
+// redeem. Delivered as env (YAP_URL, YAP_TOKEN) merged into the session's own settings.
+async function mintYap(name) {
+  if (!/^[a-z0-9-]+\/[a-z0-9._-]+$/.test(name)) throw err('name must look like owner/agent');
+  const { stdout } = await execFileAsync('ssh', ['-n', '-o', 'BatchMode=yes', 'dave@slab-lithium',
+    `cd /srv/lab/stack && docker compose exec -T yap node bin/yap-admin.js add ${name} lab`], { timeout: 60000 });
+  const token = String(stdout).trim();
+  if (!token || /\s/.test(token)) throw err('yap did not return a token', 502);
+  return JSON.stringify({ env: { YAP_URL: 'https://yap.circuitqed.com', YAP_TOKEN: token } }) + '\n';
+}
+
 function sweep() { const now = Date.now(); for (const [id, c] of claims) if (now > c.expiresAt + 86400000) claims.delete(id); }
 
-export function issueClaim({ kind = 'claude-gateway', forWhom = '' } = {}, baseUrl) {
+export async function issueClaim({ kind = 'claude-gateway', forWhom = '', name = '', dir = '' } = {}, baseUrl) {
+  const cfg = /^[.A-Za-z0-9_-]{1,40}$/.test(dir) ? dir : '.claude-gateway';
+  if (kind === 'yap') {
+    const body = await mintYap(name);
+    sweep();
+    const id = crypto.randomBytes(32).toString('base64url');
+    const c = { kind, for: String(forWhom || name).slice(0, 80), createdAt: Date.now(), expiresAt: Date.now() + TTL_MS, body };
+    claims.set(id, c);
+    logActivity('claim_issued', null, null, `one-time yap link issued for ${name}`);
+    const url = `${baseUrl}/api/claim/${id}`;
+    // Merges YAP_URL/YAP_TOKEN into that session's own settings env; restart claude after.
+    const ps = `$f="$HOME\\${cfg}\\settings.json";$s=Get-Content $f -Raw|ConvertFrom-Json;if(-not $s.env){$s|Add-Member -Force env ([pscustomobject]@{})};$y=Invoke-RestMethod -Method Post "${url}/redeem";foreach($p in $y.env.PSObject.Properties){$s.env|Add-Member -Force $p.Name $p.Value};$s|ConvertTo-Json -Depth 9|Set-Content $f;"yap added: restart claude"`;
+    return { url, expiresAt: new Date(c.expiresAt).toISOString(), powershell: ps };
+  }
   if (!KINDS[kind]) throw err('unknown kind');
   KINDS[kind].body();  // fail now, not when the person is at the other machine
   sweep();
@@ -54,7 +81,7 @@ export function issueClaim({ kind = 'claude-gateway', forWhom = '' } = {}, baseU
 export function manifest(id) {
   const c = claims.get(id);
   if (!c) throw err('no such link', 404);
-  const k = KINDS[c.kind];
+  const k = KINDS[c.kind] || { about: 'A yap identity (YAP_URL, YAP_TOKEN) for one Claude session.', file: 'settings.json env' };
   return { service: 'maestro', kind: c.kind, for: c.for, about: k.about, file: k.file,
     expires_at: new Date(c.expiresAt).toISOString(), used: !!c.usedAt };
 }
@@ -71,5 +98,6 @@ export function redeem(id, from) {
   if (Date.now() > c.expiresAt) throw err('this link has expired', 410);
   c.usedAt = Date.now(); c.usedFrom = from.ip;  // atomic: single-threaded, set before any await
   logActivity('claim_redeemed', null, null, `one-time ${c.kind} link for ${c.for || '(unnamed)'} redeemed from ${from.ip} (${String(from.ua || '').slice(0, 60)})`);
+  if (c.body) { const b = c.body; c.body = null; return b; }
   return KINDS[c.kind].body();
 }
