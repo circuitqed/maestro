@@ -22,6 +22,6 @@ adminClaims.post('/', async (req, res) => {
   try {
     const b = req.body || {};
     const base = b.base || 'https://maestro.lazybrains.com';
-    res.json(await issueClaim({ kind: b.kind, forWhom: b.for, name: b.name, dir: b.dir }, base));
+    res.json(await issueClaim({ kind: b.kind, forWhom: b.for, name: b.name, dir: b.dir, withGateway: !!b.withGateway, ttlMin: b.ttlMin }, base));
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });

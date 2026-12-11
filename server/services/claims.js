@@ -50,18 +50,26 @@ async function mintYap(name) {
 
 function sweep() { const now = Date.now(); for (const [id, c] of claims) if (now > c.expiresAt + 86400000) claims.delete(id); }
 
-export async function issueClaim({ kind = 'claude-gateway', forWhom = '', name = '', dir = '' } = {}, baseUrl) {
+export async function issueClaim({ kind = 'claude-gateway', forWhom = '', name = '', dir = '', withGateway = false, ttlMin = 30 } = {}, baseUrl) {
+  const ttl = Math.min(Math.max(Number(ttlMin) || 30, 5), 1440) * 60000;  // spec: 30 min default, 24 h max
   const cfg = /^[.A-Za-z0-9_-]{1,40}$/.test(dir) ? dir : '.claude-gateway';
   if (kind === 'yap') {
-    const body = await mintYap(name);
+    let body = await mintYap(name);
+    if (withGateway) {  // one link for a whole new session: gateway env + yap env
+      const env = { ...JSON.parse(KINDS['claude-gateway'].body()).env, ...JSON.parse(body).env };
+      body = JSON.stringify({ env }, null, 2) + '\n';
+    }
     sweep();
     const id = crypto.randomBytes(32).toString('base64url');
-    const c = { kind, for: String(forWhom || name).slice(0, 80), createdAt: Date.now(), expiresAt: Date.now() + TTL_MS, body };
+    const c = { kind, for: String(forWhom || name).slice(0, 80), createdAt: Date.now(), expiresAt: Date.now() + ttl, body };
     claims.set(id, c);
     logActivity('claim_issued', null, null, `one-time yap link issued for ${name}`);
     const url = `${baseUrl}/api/claim/${id}`;
     // Merges YAP_URL/YAP_TOKEN into that session's own settings env; restart claude after.
-    const ps = `$f="$HOME\\${cfg}\\settings.json";$s=Get-Content $f -Raw|ConvertFrom-Json;if(-not $s.env){$s|Add-Member -Force env ([pscustomobject]@{})};$y=Invoke-RestMethod -Method Post "${url}/redeem";foreach($p in $y.env.PSObject.Properties){$s.env|Add-Member -Force $p.Name $p.Value};$s|ConvertTo-Json -Depth 9|Set-Content $f;"yap added: restart claude"`;
+    const ps = withGateway
+      // New session from nothing: own config dir + own working folder, then start claude.
+      ? `$c="$HOME\\${cfg}";$w="$HOME\\${cfg.replace(/^\./, '')}-work";mkdir -Force $c,$w|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile "$c\\settings.json";$env:CLAUDE_CONFIG_DIR=$c;cd $w;claude`
+      : `$f="$HOME\\${cfg}\\settings.json";$s=Get-Content $f -Raw|ConvertFrom-Json;if(-not $s.env){$s|Add-Member -Force env ([pscustomobject]@{})};$y=Invoke-RestMethod -Method Post "${url}/redeem";foreach($p in $y.env.PSObject.Properties){$s.env|Add-Member -Force $p.Name $p.Value};$s|ConvertTo-Json -Depth 9|Set-Content $f;"yap added: restart claude"`;
     return { url, expiresAt: new Date(c.expiresAt).toISOString(), powershell: ps };
   }
   if (!KINDS[kind]) throw err('unknown kind');
