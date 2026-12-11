@@ -744,6 +744,18 @@ argv, a pane or chat; only path, time and fingerprint are kept. Paths must be `~
 no `..`, not `~/.ssh/` or shell rc files; an existing file is kept unless replace was asked.
 Complements claim links (services that issue their own credentials).
 
+### One-time claim links: `/api/claim` (2026-12-11)
+
+`services/claims.js`, `routes/claims.js`. For a machine Maestro can't reach (not a host,
+not on the tailnet), e.g. a lab measurement PC. Admin `POST /api/claims {for}` returns a
+link (256-bit id, 30 min, in memory only) plus a PowerShell one-liner. Kind
+`claude-gateway` serves the Stanford gateway env as a Claude settings file, which the
+one-liner saves to `~\.config\claude-gateway\settings.json` and passes to
+`claude --settings <file> --continue`, so only that session uses it, not the machine.
+GET is a manifest that never consumes; the first POST `/redeem` returns the body; a
+second is refused (410), logged and pushed to admins. Cloudflare Access app
+"maestro one-time claim links" bypasses `/api/claim` (the id is the authority).
+
 ### Email board (triage agent)
 
 `services/emailTriage.js`, `routes/email.js` (admin), `EmailBoard.jsx` (dashboard **Email**

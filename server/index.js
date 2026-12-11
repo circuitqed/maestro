@@ -48,6 +48,7 @@ import { startYapPush } from './services/yapPush.js';
 import { initEmailTables, startEmailTriage } from './services/emailTriage.js';
 import emailRoutes from './routes/email.js';
 import secretRoutes from './routes/secrets.js';
+import { publicClaims, adminClaims } from './routes/claims.js';
 import { initSecretTables } from './services/secrets.js';
 import { startAwsMeter } from './services/awsMeter.js';
 
@@ -128,6 +129,8 @@ app.use('/api/hosts', hostsRoutes);
 app.use('/api/usage', usageRoutes);  // browser-facing plan usage
 app.use('/api/transcribe', transcribeRoutes);  // chat mic: audio -> whisper on the mac mini
 app.use('/api/push', pushRoutes);
+app.use('/api/claim', publicClaims);   // one-time claim links (public; id is the capability)
+app.use('/api/claims', adminClaims);   // issue one (admin)
 app.use('/api/secrets', secretRoutes);  // secret submitter (admin)
 app.use('/api/email', emailRoutes);  // email triage board (admin)
 app.use('/api/shepherd', shepherdRoutes);  // agent progress reviews + flags
