@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { planUsage } from '../services/planUsage.js';
 import { metered, billed } from '../services/awsMeter.js';
+import { weeklyUsage } from '../services/weeklyUsage.js';
 import { PRICING_VERIFIED_ON, PRICING_SOURCES, pricedModels } from '../services/pricing.js';
 
 const router = Router();
@@ -17,6 +18,16 @@ router.use(requireAuth);
 router.get('/plans', async (req, res) => {
   try {
     res.json(await planUsage({ includeAgents: req.query.agents !== '0' }));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Week-by-week tokens and their price for every account, with the agents on each.
+// Served from a 15-minute cache and refreshed behind it; ?fresh=1 waits for a scan.
+router.get('/weekly', async (req, res) => {
+  try {
+    res.json(await weeklyUsage({ force: req.query.fresh === '1' }));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

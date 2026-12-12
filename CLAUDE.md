@@ -135,6 +135,7 @@ Open http://localhost:3000 for development (Vite dev server with HMR)
 | GET | /api/agents/:id/usage | One agent's plan utilization (what `/usage` shows) |
 | GET | /api/usage/plans | Every plan in the fleet, grouped by login identity, with the agents on each |
 | GET | /api/usage/pricing | What this build believes tokens cost, and when that was verified |
+| GET | /api/usage/weekly | Tokens and $ per account per week (9 weeks), with agents and models (`?fresh=1` rescans) |
 | POST | /api/hosts/:id/upload | Send a file to a host, into `<default_root>/inbox` |
 | GET | /api/agent/usage | **Agent-facing**: the caller's own plan utilization |
 | GET | /api/agent/usage/plans | **Agent-facing**: same all-plans view |
@@ -521,6 +522,30 @@ subscription the dollars are API-equivalent value, not a bill.
 
 **This is measurement, not a budget.** No caps, no thresholds, no "you have N left, so
 stop" — a number handed to an agent becomes a target it optimises against.
+
+### Weekly usage across accounts (2026-12-12)
+
+Header menu -> **Weekly usage** (`WeeklyUsage.jsx`, admin). Plan usage shows each plan's
+CURRENT window; this shows the trend: per login identity (grouped exactly like plans), per
+Monday-start Pacific week, tokens x pricing.js, with the agents and models behind each cell,
+plus the plan's live 7-day %. `GET /api/usage/weekly`, 15-min cache served stale while it
+refreshes.
+
+- `services/weeklyUsage.py` runs on every non-Windows host (one per distinct ssh target),
+  over `~/.claude`, `~/.claude-accts/*` (Claude `message.usage`) and `~/.codex`,
+  `~/.codex-accts/*` (Codex `token_count`, counted only when the running total moves).
+  Usage fields only. Incremental: `~/.cache/maestro/weekly-usage.json` keeps each file's
+  read offset and records (10-25 MB; cold scan ~1 min on zlmc, warm ~1 s).
+- **The same reply can sit in several files**: Maestro copies a session into the new
+  account when an agent switches (`adoptTranscriptFromOtherAccount`, `cp -p`), and on
+  garage-wsl `slab-emsim/projects` is a symlink to `stanford-api/projects`. So each reply
+  (message id + request id) counts once per host, credited to the oldest-written file
+  (the source stops changing at the switch); a symlinked projects dir is scanned once and
+  its agents split by their pinned `claudeConfigDir`. Without this, slab-qick's week
+  showed in two accounts and the gateway rows doubled.
+- Not metered: Antigravity (no token counts in its transcripts), Windows hosts.
+- Found on first run: oracle-allen's and oracle-james's Claude logins are Dave's personal
+  account (same email), so they draw on his plan.
 
 ### Cache keep-alive for idle API agents
 
