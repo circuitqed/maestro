@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import LoginForm from './components/LoginForm';
 import Layout from './components/Layout';
 import AgentPalette from './components/AgentPalette';
+import QuickAsk from './components/QuickAsk';
 
 function AppContent() {
   const { authenticated, setupRequired, loading } = useApp();
@@ -26,6 +27,7 @@ function AppContent() {
     <>
       <Layout />
       <AgentPalette />
+      <QuickAsk />
     </>
   );
 }

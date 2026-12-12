@@ -49,6 +49,7 @@ import { initEmailTables, startEmailTriage } from './services/emailTriage.js';
 import emailRoutes from './routes/email.js';
 import secretRoutes from './routes/secrets.js';
 import signinRoutes from './routes/signins.js';
+import quickAskRoutes from './routes/quickask.js';
 import { publicClaims, adminClaims } from './routes/claims.js';
 import { initSecretTables } from './services/secrets.js';
 import { initSigninTables, startSigninReminders } from './services/signins.js';
@@ -135,6 +136,7 @@ app.use('/api/claim', publicClaims);   // one-time claim links (public; id is th
 app.use('/api/claims', adminClaims);   // issue one (admin)
 app.use('/api/secrets', secretRoutes);  // secret submitter (admin)
 app.use('/api/signins', signinRoutes);  // sign-in requests from agents (admin)
+app.use('/api/quickask', quickAskRoutes);  // ⌘J: one line to the orchestrator agent (admin)
 app.use('/api/email', emailRoutes);  // email triage board (admin)
 app.use('/api/shepherd', shepherdRoutes);  // agent progress reviews + flags
 app.use('/api/spawn', spawnRoutes);  // idea box: one sentence -> a set-up, running agent  // Web Push subscriptions (phone notifications)

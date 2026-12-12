@@ -876,6 +876,16 @@ the watcher exits with its session. Install, in that person's Claude:
 `YAP_TOKEN`/`YAP_URL` in its settings env (a yap claim link sets them). Don't install it
 on an agent that also gets Maestro's tmux push (it would be told twice).
 
+### Quick ask: Cmd+J (2026-12-12)
+
+`QuickAsk.jsx` + `routes/quickask.js` (admin). Dave often wants the orchestrator to help
+ANOTHER agent (a credential, some info) while looking at that agent. ⌘J (Ctrl+J off a
+Mac; left alone inside an xterm), or the speech-bubble button in the header on a phone,
+opens a one-line box with the mic; Enter types `[quick ask from Dave] <text>` into the
+orchestrator's pane, plus "(Dave had <agent> (id, session, host, dir) open…)" when an
+agent view is open (the chip can be removed). Target: setting `quick_ask_agent` (agent
+id), else the agent whose tmux session is `maestro`. Logged as `quick_ask` activity.
+
 ### Quick open: Cmd+K
 
 `AgentPalette.jsx`, mounted beside Layout in App.jsx. Cmd+K (Ctrl+K off a Mac) opens a
