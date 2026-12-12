@@ -3,7 +3,7 @@ import { resetHostBackoff } from '../services/agentMonitor.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { agentTokenOk } from '../middleware/agentIdentity.js';
 import { getHosts, getHost, createHost, updateHost, deleteHost, countAgentsOnHost } from '../services/db.js';
-import { testHost } from '../services/hosts.js';
+import { testHost, isAbsolutePath } from '../services/hosts.js';
 import { receiveUpload } from '../services/upload.js';
 import { allHostStats } from '../services/hostStats.js';
 
@@ -32,7 +32,9 @@ router.use(requireAuth);
 const NAME_RE = /^[\w .-]{1,64}$/;
 const SSH_TARGET_RE = /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/;
 // A default root must be an absolute path so mkdir/cd never fall back to $HOME
-const isValidRoot = (p) => typeof p === 'string' && p.startsWith('/');
+// (C:/Users/x or C:\Users\x on a Windows host).
+const isValidRoot = (p) => isAbsolutePath(p);
+const OS_VALUES = new Set(['posix', 'windows']);
 
 // List hosts
 router.get('/', (req, res) => {
@@ -56,7 +58,10 @@ router.get('/stats', async (req, res) => {
 // Add a remote host (admin only)
 router.post('/', requireAdmin, (req, res) => {
   try {
-    const { name, sshTarget, pathPrefix, defaultRoot } = req.body;
+    const { name, sshTarget, pathPrefix, defaultRoot, os } = req.body;
+    if (os !== undefined && !OS_VALUES.has(os)) {
+      return res.status(400).json({ error: 'os must be "posix" or "windows"' });
+    }
     if (!name || !NAME_RE.test(name)) {
       return res.status(400).json({ error: 'Valid host name required (1-64 chars: letters, numbers, spaces, . _ -)' });
     }
@@ -64,9 +69,9 @@ router.post('/', requireAdmin, (req, res) => {
       return res.status(400).json({ error: 'Valid SSH target required (user@hostname)' });
     }
     if (defaultRoot && !isValidRoot(defaultRoot)) {
-      return res.status(400).json({ error: 'Default directory must be an absolute path (start with /)' });
+      return res.status(400).json({ error: 'Default directory must be an absolute path (/... or C:/...)' });
     }
-    const host = createHost(name, sshTarget, pathPrefix || null, defaultRoot || null);
+    const host = createHost(name, sshTarget, pathPrefix || null, defaultRoot || null, os || 'posix');
     res.status(201).json(host);
   } catch (err) {
     if (err.message && err.message.includes('UNIQUE')) {
@@ -83,14 +88,20 @@ router.patch('/:id', requireAdmin, (req, res) => {
     if (!host) {
       return res.status(404).json({ error: 'Host not found' });
     }
-    const { name, pathPrefix, defaultRoot } = req.body;
+    const { name, pathPrefix, defaultRoot, os } = req.body;
+    if (os !== undefined && !OS_VALUES.has(os)) {
+      return res.status(400).json({ error: 'os must be "posix" or "windows"' });
+    }
+    if (os === 'windows' && !host.ssh_target) {
+      return res.status(400).json({ error: 'The local host cannot be Windows' });
+    }
     if (name !== undefined && !NAME_RE.test(name)) {
       return res.status(400).json({ error: 'Valid host name required (1-64 chars: letters, numbers, spaces, . _ -)' });
     }
     if (defaultRoot !== undefined && defaultRoot && !isValidRoot(defaultRoot)) {
-      return res.status(400).json({ error: 'Default directory must be an absolute path (start with /)' });
+      return res.status(400).json({ error: 'Default directory must be an absolute path (/... or C:/...)' });
     }
-    const updated = updateHost(host.id, { name, pathPrefix, defaultRoot });
+    const updated = updateHost(host.id, { name, pathPrefix, defaultRoot, os });
     res.json(updated);
   } catch (err) {
     if (err.message && err.message.includes('UNIQUE')) {

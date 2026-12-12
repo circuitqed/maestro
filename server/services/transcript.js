@@ -7,7 +7,11 @@ import {
   sshBaseArgs,
   remoteWrap,
   isValidSessionName,
+  isWindows,
+  isAbsolutePath,
+  windowsCommand,
 } from './hosts.js';
+import * as win from './winTranscript.js';
 import {
   getAgent,
   getHost,
@@ -82,11 +86,12 @@ function claudeHomeExpr(configDir) {
 // config and never throws -- the locator must degrade to the default, not fail.
 export function agentClaudeHome(agent) {
   const dir = agent && agent.config && agent.config.claudeConfigDir;
-  return typeof dir === 'string' && dir.startsWith('/') ? dir : null;
+  return typeof dir === 'string' && isAbsolutePath(dir) ? dir : null;
 }
 
 export async function findPinnedTranscript(host, sessionId, configDir = null) {
   if (!isUuid(sessionId)) return null;
+  if (isWindows(host)) return win.findPinnedTranscript(host, sessionId, configDir);
   try {
     // "$HOME" is double-quoted so it expands; the -name arg is shell-quoted.
     const { stdout } = await execOnHost(
@@ -134,6 +139,8 @@ export async function pinnedTranscriptExists(host, sessionId, configDir = null) 
  */
 export async function adoptTranscriptFromOtherAccount(host, sessionId, configDir = null) {
   if (!isUuid(sessionId)) return null;
+  // Not implemented for Windows hosts: a switched account starts from its own copy.
+  if (isWindows(host)) return null;
   const name = shellQuote(`${sessionId}.jsonl`);
   const home = claudeHomeExpr(configDir);
   let copies;
@@ -438,7 +445,10 @@ export async function resolveTranscriptFile(agent, host) {
       // enc is [A-Za-z0-9-] only, so it is safe to splice unquoted. "$HOME" is
       // double-quoted so it expands; the /*.jsonl glob stays OUTSIDE the quotes
       // so the shell (local sh or remote login shell) expands it.
-      if (enc && /^[A-Za-z0-9-]+$/.test(enc)) {
+      if (enc && /^[A-Za-z0-9-]+$/.test(enc) && isWindows(host)) {
+        const line = await win.newestInEncodedDir(host, agentClaudeHome(agent), enc);
+        if (line) return line;
+      } else if (enc && /^[A-Za-z0-9-]+$/.test(enc)) {
         try {
           const { stdout } = await execOnHost(
             host,
@@ -496,7 +506,10 @@ async function newerTranscriptInAgentDir(agent, host, pinned) {
   if (!dir || dir === pinned) return null;
   // Per candidate: newest record timestamp, whether it descends from the pin, path.
   let lines;
-  try {
+  if (isWindows(host)) {
+    lines = await win.candidateLines(host, dir, pinnedId);
+    if (!lines) return null;
+  } else try {
     const { stdout } = await execOnHost(
       host,
       `for f in $(ls -t ${dir}/*.jsonl 2>/dev/null | head -5); do ` +
@@ -566,6 +579,7 @@ function firstLine(stdout) {
 async function liveSessionId(agent, host) {
   const name = agent && agent.screen_session;
   if (!name || !isValidSessionName(name)) return null;
+  if (isWindows(host)) return null; // the directory search still finds it
   const cmd =
     `pid=$(tmux list-panes -t ${shellQuote(`=${name}:`)} -F '#{pane_pid}' 2>/dev/null | head -1); ` +
     '[ -z "$pid" ] && exit 0; ' +
@@ -594,6 +608,18 @@ async function liveSessionId(agent, host) {
 export function tailSpawnArgs(host, filePath) {
   if (!isRemote(host)) {
     return { file: 'tail', args: ['-n', String(INITIAL_TAIL_LINES), '-F', filePath] };
+  }
+  if (isWindows(host)) {
+    // A connection of its own, not the shared ControlMaster one: the follower ends
+    // when ITS sshd process does (see winTranscript.tailScript), and the master's
+    // sshd outlives every client. ssh takes the first value given for an option, so
+    // these go before sshBaseArgs.
+    return {
+      file: 'ssh',
+      args: ['-o', 'ControlMaster=no', '-o', 'ControlPath=none', ...sshBaseArgs(host),
+        '-o', 'ServerAliveInterval=15', host.ssh_target,
+        windowsCommand(host, win.tailScript(filePath, INITIAL_TAIL_LINES, true))],
+    };
   }
   return {
     file: 'ssh',
@@ -631,6 +657,12 @@ export function tailSpawnArgs(host, filePath) {
 function tailReadArgs(host, filePath, k) {
   if (!isRemote(host)) {
     return { file: 'tail', args: ['-n', String(k), filePath] };
+  }
+  if (isWindows(host)) {
+    return {
+      file: 'ssh',
+      args: [...sshBaseArgs(host), host.ssh_target, windowsCommand(host, win.tailScript(filePath, k, false))],
+    };
   }
   return {
     file: 'ssh',
@@ -696,6 +728,7 @@ export async function readTranscriptTail(agent, host, k, fileOverride = null) {
  */
 export async function previousSessionFile(agent, host, file) {
   if (!agent || !agent.name || !file) return null;
+  if (isWindows(host)) return null; // paging back across a /clear: not on Windows yet
   const dir = file.replace(/\/[^/]*$/, '');
   if (!dir || dir === file) return null;
   let out;

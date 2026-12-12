@@ -2,6 +2,7 @@
  * Provider registry for agent CLI tools.
  * Each provider defines how to build the tmux command for its CLI.
  */
+import { isWindows, isAbsolutePath, psQuote, windowsLaunchCommand } from './hosts.js';
 
 // Quote `s` for splicing into a `bash -lc '...'` template: sh-single-quote,
 // then re-escape every ' for the outer SQ context.
@@ -30,7 +31,7 @@ export function claudeConfigDir(config) {
   const raw = config && config.claudeConfigDir;
   if (raw === undefined || raw === null || raw === '') return null;
   const dir = String(raw).trim();
-  if (!dir.startsWith('/')) {
+  if (!isAbsolutePath(dir)) {
     throw new Error(
       `claudeConfigDir must be an absolute path (got ${JSON.stringify(raw)}). ` +
         'Claude Code rejects a relative config dir.'
@@ -109,6 +110,7 @@ const PROVIDERS = {
     envVars: ['ANTHROPIC_API_KEY'],
     monitorable: true,
     buildCommand(config, agentName, host) {
+      if (isWindows(host)) return windowsClaudeCommand(config, agentName);
       // Remote hosts rely on the PATH prefix (see hosts.js); local uses the absolute path
       const binary = config.binaryPath || (host && host.ssh_target ? 'claude' : '/home/dave/.local/bin/claude');
       const flags = config.flags ?? this.defaultFlags;
@@ -293,6 +295,46 @@ const PROVIDERS = {
     },
   },
 };
+
+// Only Claude knows how to launch on a Windows host so far. The others build bash
+// command lines; refusing is better than typing bash into PowerShell.
+for (const p of Object.values(PROVIDERS)) {
+  if (p.id === 'claude' || p.id === 'shell') continue;
+  const build = p.buildCommand;
+  p.buildCommand = function buildCommand(config, agentName, host) {
+    if (isWindows(host)) throw new Error(`${p.name} agents are not supported on Windows hosts yet`);
+    return build.call(this, config, agentName, host);
+  };
+}
+
+/**
+ * The Claude launch on a Windows host: the same flags as the bash form, with the
+ * environment set the PowerShell way and every value in PowerShell single quotes.
+ */
+function windowsClaudeCommand(config, agentName) {
+  const binary = config.binaryPath || 'claude';
+  const flags = config.flags ?? PROVIDERS.claude.defaultFlags;
+  const lines = [];
+  const cfgDir = claudeConfigDir(config);
+  if (cfgDir) lines.push(`$env:CLAUDE_CONFIG_DIR = ${psQuote(cfgDir)}`);
+  const model = config.model ? String(config.model).replace(/[\r\n]/g, ' ').trim() : '';
+  if (model && config.modelEverywhere) {
+    for (const v of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+      'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL']) {
+      lines.push(`$env:${v} = ${psQuote(model)}`);
+    }
+  }
+  const sid = config.claudeSessionId;
+  const validSid = sid && /^[0-9a-fA-F-]{36}$/.test(sid);
+  const args = [
+    agentName ? `--name ${psQuote(agentName)}` : '',
+    validSid ? (config.claudeResume ? `--resume ${sid}` : `--session-id ${sid}`) : '',
+    model ? `--model ${psQuote(model)}` : '',
+    flags,
+  ].filter(Boolean).join(' ');
+  lines.push(`& ${psQuote(binary)} ${args}`);
+  return windowsLaunchCommand(lines.join('\n'));
+}
 
 export function getProvider(id) {
   return PROVIDERS[id] || PROVIDERS.custom;

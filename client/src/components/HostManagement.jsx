@@ -20,6 +20,8 @@ function HostManagement({ onClose }) {
   const [newSshTarget, setNewSshTarget] = useState('');
   const [newPathPrefix, setNewPathPrefix] = useState('');
   const [newDefaultRoot, setNewDefaultRoot] = useState('');
+  const [newOs, setNewOs] = useState('posix');
+  const [osSaving, setOsSaving] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -45,6 +47,18 @@ function HostManagement({ onClose }) {
     }
   };
 
+  const handleSetOs = async (h, os) => {
+    setError('');
+    setOsSaving(h.id);
+    try {
+      await updateHost(h.id, { os });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setOsSaving(null);
+    }
+  };
+
   const handleCreate = async (e) => {
     e.preventDefault();
     setError('');
@@ -61,11 +75,13 @@ function HostManagement({ onClose }) {
       const payload = { name: newName, sshTarget: newSshTarget };
       if (newPathPrefix.trim()) payload.pathPrefix = newPathPrefix.trim();
       if (newDefaultRoot.trim()) payload.defaultRoot = newDefaultRoot.trim();
+      if (newOs === 'windows') payload.os = 'windows';
       await createHost(payload);
       setNewName('');
       setNewSshTarget('');
       setNewPathPrefix('');
       setNewDefaultRoot('');
+      setNewOs('posix');
       setShowAdvanced(false);
       setShowCreate(false);
     } catch (err) {
@@ -135,7 +151,10 @@ function HostManagement({ onClose }) {
                         title={h.status || 'unknown'}
                       />
                       <div className="min-w-0">
-                        <div className="text-sm text-white font-medium truncate">{h.name}</div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="text-sm text-white font-medium truncate">{h.name}</div>
+                          {h.os === 'windows' && <span className="px-1.5 py-0.5 rounded bg-sky-900/60 border border-sky-700 text-sky-200 text-[10px] leading-none flex-shrink-0" title="Windows host: PowerShell over SSH, psmux for tmux">Windows</span>}
+                        </div>
                         <div className="text-xs text-gray-400 font-mono truncate">
                           {isLocal ? 'local' : h.ssh_target}
                         </div>
@@ -189,6 +208,23 @@ function HostManagement({ onClose }) {
                     </div>
                   )}
                   {!isLocal && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <label className="text-[11px] text-gray-500" htmlFor={`os-${h.id}`}>OS</label>
+                      <select
+                        id={`os-${h.id}`}
+                        value={h.os === 'windows' ? 'windows' : 'posix'}
+                        disabled={osSaving === h.id}
+                        onChange={(e) => handleSetOs(h, e.target.value)}
+                        className="px-2 py-1 bg-gray-700 border border-gray-600 rounded text-xs text-white
+                                   focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:opacity-40"
+                        title="Windows: commands run as PowerShell and tmux is psmux"
+                      >
+                        <option value="posix">Linux / macOS</option>
+                        <option value="windows">Windows (PowerShell + psmux)</option>
+                      </select>
+                    </div>
+                  )}
+                  {!isLocal && (
                     <div className="mt-2">
                       <div className="text-[11px] text-gray-500 mb-1">
                         Default agent directory (new agents default to this + the agent name)
@@ -196,7 +232,7 @@ function HostManagement({ onClose }) {
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
-                          placeholder="/Users/you/dev"
+                          placeholder={h.os === 'windows' ? 'C:/Users/you/dev' : '/Users/you/dev'}
                           value={dirEdits[h.id] ?? (h.default_root || '')}
                           onChange={(e) => setDirEdits((prev) => ({ ...prev, [h.id]: e.target.value }))}
                           className="flex-1 min-w-0 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-xs text-white
@@ -268,6 +304,16 @@ function HostManagement({ onClose }) {
                   </button>
                   {showAdvanced && (
                     <div className="mt-1 space-y-2">
+                      <select
+                        value={newOs}
+                        onChange={(e) => setNewOs(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded text-white
+                                   focus:outline-none focus:ring-1 focus:ring-primary-500 text-xs"
+                        title="Windows: commands run as PowerShell and tmux is psmux"
+                      >
+                        <option value="posix">Linux / macOS (sh + tmux)</option>
+                        <option value="windows">Windows (PowerShell + psmux)</option>
+                      </select>
                       <input
                         type="text"
                         placeholder="PATH prefix (e.g. /opt/homebrew/bin:/usr/local/bin)"

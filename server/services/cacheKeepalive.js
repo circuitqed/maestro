@@ -38,7 +38,8 @@
  */
 import { getAgents, getHost, getSetting } from './db.js';
 import { deliverWhenSafe, observeIdle } from './inject.js';
-import { execOnHost, shellQuote } from './hosts.js';
+import { execOnHost, shellQuote, isWindows } from './hosts.js';
+import { tailText } from './winTranscript.js';
 import { paneTarget } from './tmux.js';
 import { listAccounts } from './accounts.js';
 import { resolveTranscriptFile } from './transcript.js';
@@ -118,14 +119,52 @@ for l in sys.stdin:
     print(t,r['timestamp'],(m.get('model') or '-').replace(' ','_'),m.get('id') or '-','K' if txt.lstrip().startswith(${JSON.stringify(MARKER)}) else '-','T' if tr else 'U' if tu else 'H' if th else 'P',u.get('input_tokens') or 0,u.get('cache_creation_input_tokens') or 0,u.get('cache_read_input_tokens') or 0,u.get('output_tokens') or 0)
 `;
 
+/** TAIL_PY in JavaScript, same output line for line (for hosts without python3). */
+export function summariseTail(text) {
+  const out = [];
+  for (const l of String(text).split('\n')) {
+    let r;
+    try { r = JSON.parse(l); } catch { continue; }
+    if (!r || typeof r !== 'object') continue;
+    const t = r.type;
+    if ((t !== 'user' && t !== 'assistant') || r.isSidechain || !r.timestamp) continue;
+    const m = r.message || {};
+    const c = m.content;
+    let tr = false, tu = false, th = false, txt;
+    if (Array.isArray(c)) {
+      const isObj = (b) => b && typeof b === 'object';
+      tr = c.some((b) => isObj(b) && b.type === 'tool_result');
+      tu = c.some((b) => isObj(b) && b.type === 'tool_use');
+      th = t === 'assistant' && c.length > 0 && c.every((b) => isObj(b) && (b.type === 'thinking' || b.type === 'redacted_thinking'));
+      txt = c.filter((b) => isObj(b) && b.type === 'text').map((b) => b.text || '').join(' ');
+    } else {
+      txt = String(c || '');
+    }
+    const u = m.usage || {};
+    out.push([
+      t, r.timestamp, String(m.model || '-').replace(/ /g, '_'), m.id || '-',
+      txt.trimStart().startsWith(MARKER) ? 'K' : '-',
+      tr ? 'T' : tu ? 'U' : th ? 'H' : 'P',
+      u.input_tokens || 0, u.cache_creation_input_tokens || 0, u.cache_read_input_tokens || 0, u.output_tokens || 0,
+    ].join(' '));
+  }
+  return out.join('\n');
+}
+
 /**
  * When did this agent's last model request start, and was it one of our pings?
  * The request that produced the final reply began at the record just before that
  * reply's first block.
  */
 async function lastRequest(host, file) {
-  const cmd = `tail -n 120 ${shellQuote(file)} | python3 -c ${shellQuote(TAIL_PY)}`;
-  const { stdout } = await execOnHost(host, cmd, { timeout: 15000 });
+  let stdout;
+  if (isWindows(host)) {
+    // No python3 to count on there: fetch the lines and summarise them here.
+    stdout = summariseTail(await tailText(host, file, 120));
+  } else {
+    const cmd = `tail -n 120 ${shellQuote(file)} | python3 -c ${shellQuote(TAIL_PY)}`;
+    ({ stdout } = await execOnHost(host, cmd, { timeout: 15000 }));
+  }
   const recs = String(stdout).trim().split('\n').filter(Boolean)
     .map((l) => {
       const [type, ts, model, id, k, u, ...n] = l.split(' ');
@@ -181,7 +220,7 @@ async function lastRequest(host, file) {
  * submit it.
  */
 async function hasDraft(agent, host) {
-  const { stdout } = await execOnHost(host, `tmux capture-pane -e -p -t ${paneTarget(agent.screen_session)}`);
+  const { stdout } = await execOnHost(host, `tmux capture-pane -e -p -t ${paneTarget(agent.screen_session, host)}`);
   const line = String(stdout).split('\n').reverse().find((l) => l.includes('❯'));
   if (!line) return false;
   const after = line.slice(line.indexOf('❯') + 1);

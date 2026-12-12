@@ -148,6 +148,13 @@ export async function initDb() {
     db.exec('ALTER TABLE agents ADD COLUMN last_user_at DATETIME');
   } catch (e) { /* Column already exists */ }
 
+  // The host's shell family. 'windows' means OpenSSH + PowerShell + psmux, and
+  // every command for it is built as PowerShell (hosts.js shellFor). Existing rows
+  // become 'posix', which is what they all are.
+  try {
+    db.exec("ALTER TABLE hosts ADD COLUMN os TEXT NOT NULL DEFAULT 'posix'");
+  } catch (e) { /* Column already exists */ }
+
   // Per-agent working directory, overriding the project's (per-host) path.
   // project_host_paths holds ONE path per (project, host), so giving a new agent
   // its own directory silently moved every other agent of that project on that
@@ -254,18 +261,19 @@ export function getHost(id) {
   return db.prepare('SELECT * FROM hosts WHERE id = ?').get(id);
 }
 
-export function createHost(name, sshTarget, pathPrefix = null, defaultRoot = null) {
-  const result = db.prepare('INSERT INTO hosts (name, ssh_target, path_prefix, default_root) VALUES (?, ?, ?, ?)')
-    .run(name, sshTarget, pathPrefix, defaultRoot);
+export function createHost(name, sshTarget, pathPrefix = null, defaultRoot = null, os = 'posix') {
+  const result = db.prepare('INSERT INTO hosts (name, ssh_target, path_prefix, default_root, os) VALUES (?, ?, ?, ?, ?)')
+    .run(name, sshTarget, pathPrefix, defaultRoot, os === 'windows' ? 'windows' : 'posix');
   return getHost(result.lastInsertRowid);
 }
 
-export function updateHost(id, { name, pathPrefix, defaultRoot } = {}) {
+export function updateHost(id, { name, pathPrefix, defaultRoot, os } = {}) {
   const fields = [];
   const values = [];
   if (name !== undefined) { fields.push('name = ?'); values.push(name); }
   if (pathPrefix !== undefined) { fields.push('path_prefix = ?'); values.push(pathPrefix || null); }
   if (defaultRoot !== undefined) { fields.push('default_root = ?'); values.push(defaultRoot || null); }
+  if (os !== undefined) { fields.push('os = ?'); values.push(os === 'windows' ? 'windows' : 'posix'); }
   if (fields.length === 0) return getHost(id);
   values.push(id);
   db.prepare(`UPDATE hosts SET ${fields.join(', ')} WHERE id = ?`).run(...values);

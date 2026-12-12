@@ -240,6 +240,7 @@ function HostCard({ host, agents, onAddShell, onTest, busy, stats }) {
           <div className="flex items-center gap-2">
             <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${st.dot}`} title={st.label} />
             <h3 className="text-white font-medium truncate">{host.name}</h3>
+            {host.os === 'windows' && <span className="px-1.5 py-0.5 rounded bg-sky-900/60 border border-sky-700 text-sky-200 text-[10px] leading-none flex-shrink-0" title="Windows host: PowerShell over SSH, psmux for tmux">Windows</span>}
             <span className={`text-xs ${st.text}`}>{isLocal ? 'local' : st.label}</span>
           </div>
           <div className="text-xs text-gray-500 mt-0.5 truncate">

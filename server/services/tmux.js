@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
-import { execOnHost, shellQuote } from './hosts.js';
+import { execOnHost, shellQuote, shellFor, isWindows, psQuote } from './hosts.js';
+import { windowsTextScripts } from './winText.js';
 
 /**
  * Shell-quoted EXACT target for a tmux `-t` argument.
@@ -10,8 +11,8 @@ import { execOnHost, shellQuote } from './hosts.js';
  * another share one session (input, capture, kill and attach all hit the wrong
  * one). The `=` prefix forces an exact-name match.
  */
-function target(sessionName) {
-  return shellQuote(`=${sessionName}`);
+function target(sessionName, host = null) {
+  return shellFor(host).target(sessionName);
 }
 
 /**
@@ -22,8 +23,8 @@ function target(sessionName) {
  * be qualified with a trailing `:` so tmux resolves it to that session's active
  * window/pane — `=name:` — while still matching the session name exactly.
  */
-export function paneTarget(sessionName) {
-  return shellQuote(`=${sessionName}:`);
+export function paneTarget(sessionName, host = null) {
+  return shellFor(host).pane(sessionName);
 }
 
 /**
@@ -56,7 +57,8 @@ export async function getTmuxSessions(host = null) {
  */
 export async function sessionExists(sessionName, host = null) {
   try {
-    await execOnHost(host, `tmux has-session -t ${target(sessionName)} 2>/dev/null`);
+    const sh = shellFor(host);
+    await execOnHost(host, sh.exitCode(sh.quiet(`tmux has-session -t ${target(sessionName, host)}`)));
     return true;
   } catch (err) {
     // tmux has-session exits 1 when the session/server genuinely doesn't exist.
@@ -85,6 +87,7 @@ const SHELL_COMMANDS = new Set(['bash', 'zsh', 'sh', 'fish', 'dash', 'ksh', 'tcs
  * Unknown/unreadable => false, so we never disturb a session we can't inspect.
  */
 export async function sessionIsBareShell(sessionName, host = null) {
+  if (isWindows(host)) return windowsSessionIsBareShell(sessionName, host);
   try {
     const { stdout } = await execOnHost(
       host,
@@ -124,6 +127,8 @@ export async function sessionIsBareShell(sessionName, host = null) {
  * and only then look. Best-effort: on any failure we just proceed as before.
  */
 export async function ensureTmuxServer(host = null) {
+  // psmux has no resurrect/continuum restore to wait for.
+  if (isWindows(host)) return 0;
   const script = [
     // Already up? Then there is no restore to wait for — report and return.
     `if tmux list-sessions >/dev/null 2>&1; then tmux list-sessions 2>/dev/null | wc -l | tr -d " "; exit 0; fi`,
@@ -170,6 +175,12 @@ export async function createSession(sessionName, workingDir = null, command = nu
   // 40x6, which renders the agent's TUI unusable AND breaks pane parsing, because a
   // widget's options and footer fall off-screen (only "No, exit" was reachable on a
   // trust prompt). Start wide enough for widgets to draw in full.
+  if (isWindows(host)) {
+    // psmux runs the command through its default shell (pwsh -Command), and keeps
+    // the pane alive itself when that is a -NoExit PowerShell; no `exec bash`.
+    await execOnHost(host, windowsNewSession(sessionName, workingDir, command));
+    return { name: sessionName, created: true };
+  }
   let tmuxCmd = `tmux new-session -d -x ${TMUX_COLS} -y ${TMUX_ROWS} -s ${shellQuote(sessionName)}`;
   // Stamp the session's own name into its environment. Every process in the pane
   // inherits it, including agent shell tools that do not pass $TMUX through (Codex's
@@ -213,11 +224,18 @@ export async function startProviderSession(sessionName, command, workingDir = nu
       // cd first: a restored pane keeps whatever directory it was saved in, which
       // need not be this agent's working dir (a restore had `inkglass` sitting in
       // the hot-qubits directory), and the provider must start in the right place.
-      const line = workingDir ? `cd ${shellQuote(workingDir)} && ${command}` : command;
+      const line = isWindows(host)
+        ? (workingDir ? `Set-Location -LiteralPath ${psQuote(workingDir)}; ${command}` : command)
+        : (workingDir ? `cd ${shellQuote(workingDir)} && ${command}` : command);
       await sendText(sessionName, line, host);
       return { name: sessionName, created: true, adopted: true };
     }
     return { name: sessionName, created: false, alreadyRunning: true };
+  }
+
+  if (isWindows(host)) {
+    await execOnHost(host, windowsNewSession(sessionName, workingDir, command));
+    return { name: sessionName, created: true };
   }
 
   // Size the window explicitly. A detached session otherwise inherits tmux's
@@ -255,7 +273,9 @@ export async function startAgentSession(sessionName, workingDir = null) {
  */
 export async function killSession(sessionName, host = null) {
   try {
-    await execOnHost(host, `tmux kill-session -t ${target(sessionName)}`);
+    // psmux exits 0 for a session that isn't there, so the caller's "killed" is
+    // only as good as that; it matches the POSIX outcome (the session is gone).
+    await execOnHost(host, shellFor(host).exitCode(`tmux kill-session -t ${target(sessionName, host)}`));
     return { name: sessionName, killed: true };
   } catch (err) {
     if (err.message.includes('session not found') || err.message.includes("can't find session")) {
@@ -280,6 +300,7 @@ export async function killSession(sessionName, host = null) {
  * @param {object|null} host - Host row (null => local)
  */
 export async function sendText(sessionName, text, host = null, { verify = true } = {}) {
+  if (isWindows(host)) return windowsSendText(sessionName, text, host, { verify });
   const s = paneTarget(sessionName);
 
   // A fingerprint of the bottom of the pane — the composer plus the status line.
@@ -354,7 +375,8 @@ export async function sendText(sessionName, text, host = null, { verify = true }
 export async function sendAnswer(sessionName, choice, host = null) {
   const digit = String(parseInt(choice, 10));
   if (!/^[1-9]$/.test(digit)) throw new Error('choice must be 1-9');
-  await execOnHost(host, `tmux send-keys -t ${paneTarget(sessionName)} ${shellQuote(digit)}`);
+  const sh = shellFor(host);
+  await execOnHost(host, sh.exitCode(`tmux send-keys -t ${paneTarget(sessionName, host)} ${sh.quote(digit)}`));
 }
 
 // Keys the chat is allowed to press. A digit answers a numbered select; the
@@ -385,10 +407,11 @@ export async function sendKeys(sessionName, keys, host = null) {
   for (const k of list) {
     if (!ALLOWED_KEYS.has(k)) throw new Error(`key not allowed: ${k}`);
   }
-  const t = paneTarget(sessionName);
+  const sh = shellFor(host);
+  const t = paneTarget(sessionName, host);
   // One send-keys per key, chained: tmux treats multiple args as separate keys
   // anyway, but sending them individually keeps the quoting trivial to reason about.
-  const cmd = list.map((k) => `tmux send-keys -t ${t} ${shellQuote(k)}`).join(' && ');
+  const cmd = sh.seq(list.map((k) => `tmux send-keys -t ${t} ${sh.quote(k)}`));
   await execOnHost(host, cmd);
 }
 
@@ -397,6 +420,104 @@ export async function sendKeys(sessionName, keys, host = null) {
  * interactive prompt that isn't in the transcript yet).
  */
 export async function capturePane(sessionName, host = null) {
-  const { stdout } = await execOnHost(host, `tmux capture-pane -t ${paneTarget(sessionName)} -p`);
-  return stdout;
+  const { stdout } = await execOnHost(host, `tmux capture-pane -t ${paneTarget(sessionName, host)} -p`);
+  return isWindows(host) ? normalizeWindowsPane(stdout) : stdout;
+}
+
+/**
+ * psmux's capture-pane drops cells the program skipped with a cursor move instead
+ * of writing a space -- and ConPTY sends runs of spaces as exactly such moves -- so
+ * a Claude select on Windows can capture as `❯1.Yes,Itrustthisfolder`. The pane
+ * parsers (isQuestionWidget, looksLikePrompt) key on `❯ 1. ` at the start of a line,
+ * so put back the one space a TUI always draws after the cursor and after an
+ * option's number. Nothing else is touched: missing spaces inside text stay missing.
+ */
+export function normalizeWindowsPane(text) {
+  return String(text).split('\n').map((l) => l
+    .replace(/^(\s*❯)(?=[^\s])/, '$1 ')
+    .replace(/^(\s*(?:❯\s*)?\d+[.)])(?=[^\s\d])/, '$1 ')).join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Windows (psmux) specifics. Everything below builds PowerShell, run by execOnHost
+// through -EncodedCommand (hosts.windowsCommand), so the only quoting in play is
+// PowerShell's own single quotes (psQuote).
+// ---------------------------------------------------------------------------
+
+/**
+ * new-session on psmux. `command` must be a single PowerShell-safe command line --
+ * providers build `powershell -NoLogo -NoExit -EncodedCommand <b64>`, which has no
+ * characters that any layer could reinterpret. The session name is charset-checked
+ * by every caller, and psmux accepts `-e` and `-c` like tmux.
+ */
+function windowsNewSession(sessionName, workingDir, command) {
+  let cmd = `tmux new-session -d -x ${TMUX_COLS} -y ${TMUX_ROWS} -s ${psQuote(sessionName)}`;
+  cmd += ` -e ${psQuote(`MAESTRO_SESSION=${sessionName}`)}`;
+  // A trailing backslash before the closing quote PowerShell 5.1 adds around an
+  // argument with spaces would escape that quote; a directory never needs one.
+  if (workingDir) cmd += ` -c ${psQuote(String(workingDir).replace(/[\\/]+$/, '') || workingDir)}`;
+  if (command) cmd += ` ${psQuote(command)}`;
+  return `${cmd}; exit $LASTEXITCODE`;
+}
+
+// Windows shells, as psmux reports pane_current_command (no .exe).
+const WINDOWS_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
+
+/**
+ * sessionIsBareShell for psmux: the pane's process is a shell AND it has no child
+ * besides a console host. psmux launches a session's command as `pwsh -Command
+ * <cmd>`, so a pane running an agent is pwsh with powershell (then claude) under it.
+ */
+async function windowsSessionIsBareShell(sessionName, host) {
+  const script = [
+    `$l = @(tmux list-panes -t ${psQuote(sessionName)} -F '#{pane_current_command} #{pane_pid}')[0]`,
+    "if (-not $l) { exit 0 }",
+    "$c, $p = -split $l",
+    '$k = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$([int]$p)" | ' +
+      "Where-Object { $_.Name -ne 'conhost.exe' -and $_.Name -ne 'OpenConsole.exe' })",
+    '"$c $(if ($k.Count) { $k[0].ProcessId } else { \'none\' })"',
+  ].join('\n');
+  try {
+    const { stdout } = await execOnHost(host, script, { timeout: 20000 });
+    const [cmd, kids] = String(stdout).trim().split(/\s+/);
+    if (!cmd) return false;
+    return WINDOWS_SHELLS.has(cmd.replace(/\.exe$/i, '').toLowerCase()) && kids === 'none';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * sendText for psmux, which has no working paste: `paste-buffer` exits 0 and pastes
+ * nothing into a detached session (pippin-meas, psmux 3.3.5). So the text is TYPED
+ * with send-keys -l, in pieces that survive psmux's argument handling (winText.js),
+ * a line break being Claude's `\` + Enter. Same verify-then-submit contract as the
+ * POSIX path: nothing is submitted until the pane is seen to change.
+ */
+async function windowsSendText(sessionName, text, host, { verify = true } = {}) {
+  const t = psQuote(sessionName);
+  const readTail = async () => {
+    try {
+      const { stdout } = await execOnHost(
+        host,
+        `tmux capture-pane -p -t ${t} | Where-Object { $_.Trim() } | Select-Object -Last 12 | Out-String`
+      );
+      return String(stdout);
+    } catch {
+      return null;
+    }
+  };
+  const before = verify ? await readTail() : null;
+  // One attempt only: typed keys cannot be told apart from a slow redraw, and a
+  // second attempt would type the whole message twice into a composer that took it.
+  for (const script of windowsTextScripts(sessionName, text)) {
+    await execOnHost(host, script, { timeout: 30000 });
+  }
+  await new Promise((r) => setTimeout(r, 500));
+  if (before !== null) {
+    const after = await readTail();
+    if (after !== null && after === before) return { delivered: false };
+  }
+  await execOnHost(host, `tmux send-keys -t ${t} Enter; exit $LASTEXITCODE`);
+  return { delivered: true };
 }

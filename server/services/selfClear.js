@@ -19,7 +19,7 @@
  */
 import { getAgent, getHost, logActivity } from './db.js';
 import { deliverWhenSafe } from './inject.js';
-import { execOnHost } from './hosts.js';
+import { execOnHost, shellFor } from './hosts.js';
 import { paneTarget, capturePane } from './tmux.js';
 import { turnState, hasDraft } from './cacheKeepalive.js';
 import { isQuestionWidget } from './agentMonitor.js';
@@ -68,8 +68,9 @@ async function attempt(agentId, req) {
 
   // Typed as keys, not pasted: a bracketed paste of "/clear" is text in the
   // composer, not necessarily the command.
-  const target = paneTarget(agent.screen_session);
-  await execOnHost(host, `tmux send-keys -t ${target} -l /clear && sleep 0.5 && tmux send-keys -t ${target} Enter`);
+  const target = paneTarget(agent.screen_session, host);
+  const sh = shellFor(host);
+  await execOnHost(host, sh.seq([`tmux send-keys -t ${target} -l /clear`, sh.sleep(0.5), `tmux send-keys -t ${target} Enter`]));
   await sleep(RESUME_DELAY_MS);
   const out = await deliverWhenSafe(agent, req.resume, { host, scope: 'self-clear', settled: true });
   const msg = out.sent
