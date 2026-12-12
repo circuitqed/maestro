@@ -28,7 +28,7 @@ import { getProvider, getProviderList, hasProvider } from '../services/providers
 import { listAccounts } from '../services/accounts.js';
 import { listGeminiAccounts } from '../services/geminiAccounts.js';
 import { usageForAgent } from '../services/usage.js';
-import { isRemote, isValidSessionName, execOnHost, shellQuote, sshBaseArgs, remoteWrap, isHostUnreachable, describeHostError } from '../services/hosts.js';
+import { isRemote, isValidSessionName, execOnHost, shellQuote, sshBaseArgs, remoteWrap, isHostUnreachable, describeHostError, isAbsolutePath } from '../services/hosts.js';
 import { sanitizeSessionName, uniqueSessionName } from '../services/sessions.js';
 import { appendAgentLane } from '../services/scaffold.js';
 import { resolveAgentFileRoot, ensureDirOnHost } from '../services/projectPaths.js';
@@ -52,7 +52,7 @@ function checkAgentAccess(req, res, agent) {
 // Working directories get spliced into shell commands (mkdir/tmux -c); require
 // a non-empty absolute path so we never fall back to $HOME or expand a tilde.
 function isValidProjectPath(p) {
-  return typeof p === 'string' && p.trim().length > 0 && p.trim().startsWith('/');
+  return typeof p === 'string' && p.trim().length > 0 && isAbsolutePath(p);
 }
 
 // --- File serving (clickable file links in the chat) -----------------------

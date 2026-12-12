@@ -14,7 +14,7 @@
  * disk is measured on the mounted home directory instead of "/".
  */
 import { getHosts } from './db.js';
-import { execOnHostWithInput, isRemote } from './hosts.js';
+import { execOnHostWithInput, isRemote, isWindows } from './hosts.js';
 
 const TTL_MS = 4000;
 const TIMEOUT_MS = 12000;
@@ -86,6 +86,8 @@ function parse(stdout) {
 const cache = new Map(); // hostId -> { at, value, inflight }
 
 async function measure(host) {
+  // The probe is a POSIX sh script; a Windows host would only ever read as unreachable.
+  if (isWindows(host)) return { error: 'not measured on Windows hosts', at: new Date().toISOString() };
   // In the container, "/" is the image; the mounted home is the machine's disk.
   const root = isRemote(host) ? host.default_root || '' : process.env.HOME || '/home/dave';
   const cmd = `sh -s -- '${String(root).replace(/'/g, `'\\''`)}'`;

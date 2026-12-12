@@ -18,7 +18,7 @@ import { randomUUID } from 'crypto';
 import { getProject, updateAgentStatus, getAgent, setAgentClaudeSessionId, setAgentActiveAccount } from './db.js';
 import { getProvider } from './providers.js';
 import { createSession, startProviderSession } from './tmux.js';
-import { execOnHost, isRemote, shellQuote, isHostUnreachable, describeHostError } from './hosts.js';
+import { execOnHost, isRemote, shellFor, isHostUnreachable, describeHostError } from './hosts.js';
 import { resolveAgentWorkingDir } from './projectPaths.js';
 import { pinnedTranscriptExists, codexRolloutExists, adoptTranscriptFromOtherAccount } from './transcript.js';
 
@@ -53,7 +53,7 @@ export async function startAgentSession(agent, host, { registerAgent } = {}) {
   if (workingDir) {
     if (isRemote(host)) {
       try {
-        await execOnHost(host, `test -d ${shellQuote(workingDir)}`);
+        await execOnHost(host, shellFor(host).dirExists(workingDir));
       } catch (err) {
         // `test -d` exits 1 when the dir is missing; anything else is an ssh failure
         if (err.code === 1) {

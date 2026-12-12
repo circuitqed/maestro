@@ -128,7 +128,7 @@ Open http://localhost:3000 for development (Vite dev server with HMR)
 | GET | /api/agents/:id/transcript/meta | Whether a transcript file was located `{available, sessionId}` |
 | DELETE | /api/agents/:id | Delete agent |
 | GET | /api/hosts | List hosts |
-| POST | /api/hosts | Add remote host (admin; accepts `pathPrefix`, `defaultRoot`) |
+| POST | /api/hosts | Add remote host (admin; accepts `pathPrefix`, `defaultRoot`, `os`: posix/windows) |
 | PATCH | /api/hosts/:id | Update host `name`/`pathPrefix`/`defaultRoot` (admin) |
 | DELETE | /api/hosts/:id | Delete host (admin; not local, not if agents reference it) |
 | POST | /api/hosts/:id/test | Test connectivity (runs `tmux -V`, persists status) |
@@ -341,6 +341,7 @@ CREATE TABLE hosts (
   path_prefix TEXT,         -- PATH prepended to remote commands (macOS/homebrew)
   default_root TEXT,        -- new remote agents default their cwd to <default_root>/<agent-slug>
   status TEXT DEFAULT 'unknown',  -- online | offline | unknown
+  os TEXT NOT NULL DEFAULT 'posix', -- posix | windows (PowerShell + psmux)
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 -- agents.host_id INTEGER references hosts(id); NULL => local
@@ -371,6 +372,45 @@ remote hosts wrap every tmux command in `ssh <target> 'export PATH=<prefix>:$PAT
 - **Setup:** SSH key auth from the container to the host must work (the container
   mounts `/home/dave`, so `~/.ssh/id_ed25519` is available). Add hosts via the
   **Manage Hosts** UI (admin) or `POST /api/hosts`, then **Test**.
+
+### Windows hosts (`hosts.os = 'windows'`, 2026-12-12)
+
+OpenSSH on Windows with PowerShell as the login shell and **psmux** (a Windows tmux
+clone answering to `tmux`) as the multiplexer. First one: pippin-meas.
+
+- **Transport:** every command is a PowerShell script sent as
+  `powershell -NoProfile -NonInteractive -EncodedCommand <base64 UTF-16LE>`
+  (`hosts.windowsCommand`), so no quoting layer ever sees it. Values inside are
+  `psQuote`d ('' escaping; the typographic single quotes count as quotes too).
+  `shellFor(host)` is the adapter callers use for the plumbing that differs
+  (`seq`, `sleep`, `quiet`, `exitCode`, `dirExists`, `mkdirP`, tmux targets).
+- **Targets are bare names.** psmux has no prefix matching, and `-t =name` is NOT
+  understood everywhere: `kill-session -t =x` exits 0 and kills nothing, `attach -t =x`
+  says no such session. psmux's kill-session also exits 0 for a missing session.
+- **No paste.** `paste-buffer` exits 0 and inserts nothing into a detached session,
+  so `sendText` TYPES with `send-keys -l` (`winText.js`). psmux mangles some arguments
+  (leading `-` = flag, a lone ` ; ` ends the command, newline truncates, `\\` collapses
+  next to a `"`), and PowerShell 5.1 does not escape `"` for native programs, so the
+  command line is built exactly and started via `Diagnostics.Process`. A line break is
+  `\` + Enter (Claude's composer newline). Round-trip verified through a transcript.
+- **capture-pane drops spaces** that ConPTY sent as cursor moves (`❯1.Yes,Itrust...`).
+  `normalizeWindowsPane` restores only the space after `❯` and after an option number,
+  which is what isQuestionWidget/looksLikePrompt need.
+- **Launch:** Claude only (other providers refuse): `$env:CLAUDE_CONFIG_DIR='...'` +
+  `& 'claude' --name ... --session-id ...`, wrapped as
+  `powershell -NoLogo -NoExit -EncodedCommand ...` (psmux runs it via `pwsh -Command`).
+- **Transcripts:** paths come back with forward slashes (`C:/Users/...`), which
+  PowerShell accepts, so transcript.js's path handling is unchanged; encodeCwd needs no
+  Windows case (`C:\Users\slab\x` -> `C--Users-slab-x`). The follow-tail streams raw
+  bytes from a FileStream (Get-Content -Wait printed nothing over ssh) on its OWN ssh
+  connection, and exits when its sshd.exe ancestor does: Windows OpenSSH leaves a
+  closed channel's processes running, and the login-shell wrapper neither passes stdin
+  EOF nor fails writes, so neither POSIX lifetime trick works there.
+- **Works:** sessions list/exists/create/kill, send text/keys/answers, capture (with
+  `-e`), attach over `ssh -t`, chat (pinned/newest/lineage lookup, follow, load
+  earlier), turnState/hasDraft (keep-alive, self-clear, yap push), Needs-you.
+  **Not on Windows yet:** host stats, account discovery, file links/uploads, plan
+  usage, paging back across a /clear, adopting a transcript from another account.
 
 ## Current Projects Tracked
 - deep-blue-brawl (port 7847)

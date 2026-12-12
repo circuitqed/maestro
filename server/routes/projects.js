@@ -26,7 +26,7 @@ import {
   createAgent,
   PROJECT_COLORS,
 } from '../services/db.js';
-import { isRemote, execOnHost, shellQuote } from '../services/hosts.js';
+import { isRemote, execOnHost, shellQuote, isAbsolutePath } from '../services/hosts.js';
 import { ensureDirOnHost } from '../services/projectPaths.js';
 import { scaffoldProject, appendAgentLane } from '../services/scaffold.js';
 import { sanitizeSessionName, uniqueSessionName } from '../services/sessions.js';
@@ -38,7 +38,7 @@ const router = Router();
 // Working directories get spliced into shell commands (mkdir/tmux -c); require
 // a non-empty absolute path so we never fall back to $HOME or expand a tilde.
 function isValidProjectPath(p) {
-  return typeof p === 'string' && p.trim().length > 0 && p.trim().startsWith('/');
+  return typeof p === 'string' && p.trim().length > 0 && isAbsolutePath(p);
 }
 
 // Build the per-host paths view for a project: one entry for every host row.

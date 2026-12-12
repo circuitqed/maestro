@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { isRemote, execOnHost, shellQuote } from './hosts.js';
+import { isRemote, execOnHost, shellFor, isWindows, isAbsolutePath } from './hosts.js';
 import { getProjectHostPath } from './db.js';
 
 /**
@@ -54,9 +54,11 @@ export async function resolveAgentFileRoot(agent, project, host) {
   const configured = resolveAgentWorkingDir(agent, project, host);
   if (configured) return configured;
   if (!isRemote(host)) return process.env.HOME || null;
-  const { stdout } = await execOnHost(host, 'printf %s "$HOME"');
+  const { stdout } = await execOnHost(host, isWindows(host)
+    ? "$env:USERPROFILE -replace '\\\\', '/'"
+    : 'printf %s "$HOME"');
   const home = String(stdout || '').trim();
-  return home.startsWith('/') ? home : null;
+  return isAbsolutePath(home) ? home : null;
 }
 
 /**
@@ -70,5 +72,5 @@ export async function ensureDirOnHost(host, dirPath) {
     fs.mkdirSync(dirPath, { recursive: true });
     return;
   }
-  await execOnHost(host, `mkdir -p ${shellQuote(dirPath)}`);
+  await execOnHost(host, shellFor(host).mkdirP(dirPath));
 }

@@ -26,6 +26,25 @@ export function isRemote(host) {
 }
 
 /**
+ * A Windows host: OpenSSH with PowerShell as the login shell and psmux (a Windows
+ * tmux clone that answers to `tmux`) as the multiplexer. Every command for it is a
+ * POWERSHELL script, not sh -- see windowsCommand() and shellFor().
+ */
+export function isWindows(host) {
+  return !!(host && host.ssh_target && host.os === 'windows');
+}
+
+/**
+ * An absolute path, POSIX (`/home/x`) or Windows (`C:\Users\x`, `C:/Users/x`).
+ * Paths are spliced into commands, so a relative one would silently resolve
+ * against whatever directory the remote shell starts in.
+ */
+export function isAbsolutePath(p) {
+  const s = typeof p === 'string' ? p.trim() : '';
+  return s.startsWith('/') || /^[A-Za-z]:[\\/]/.test(s);
+}
+
+/**
  * Session names get spliced into shell commands, so restrict them strictly
  */
 export function isValidSessionName(name) {
@@ -37,6 +56,106 @@ export function isValidSessionName(name) {
  */
 export function shellQuote(s) {
   return `'${String(s).replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Single-quote a string for PowerShell. Inside '...' nothing expands; the only
+ * escape is doubling the quote -- and PowerShell also treats the typographic single
+ * quotes (U+2018..U+201B) as quote characters, so those are doubled too, or a pasted
+ * ’ would end the string early.
+ */
+export function psQuote(s) {
+  return `'${String(s).replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
+}
+
+// Prepended to every Windows script. Without the encodings, PowerShell 5.1 decodes a
+// native program's output (psmux's capture-pane, which carries the composer's ❯) in
+// the OEM code page and re-encodes it on the way out, so it arrives as mojibake. The
+// progress preference stops a "Preparing modules for first use" CLIXML blob on stderr.
+const PS_PRELUDE =
+  "$ProgressPreference='SilentlyContinue'; " +
+  '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; ' +
+  '$OutputEncoding = [Console]::OutputEncoding; ';
+
+/**
+ * The command line that runs PowerShell `script` on a Windows host.
+ *
+ * -EncodedCommand takes the script as base64 UTF-16LE, so nothing in it ever meets
+ * a quoting layer: not ssh's, not the remote login shell's (PowerShell or cmd), not
+ * PowerShell's own command-line parser. The result is [A-Za-z0-9+/= -] only.
+ * Windows caps a command line at 32767 chars, so a script must stay under ~12k
+ * chars (the base64 of UTF-16 is ~2.7x); callers that send big text chunk it.
+ */
+export function windowsCommand(host, script, { profile = false } = {}) {
+  const prefix = host && host.path_prefix
+    ? `$env:PATH = ${psQuote(host.path_prefix)} + ';' + $env:PATH; `
+    : '';
+  const b64 = Buffer.from(PS_PRELUDE + prefix + script, 'utf16le').toString('base64');
+  return `powershell ${profile ? '' : '-NoProfile '}-NonInteractive -EncodedCommand ${b64}`;
+}
+
+/**
+ * The command a psmux session runs to host an agent on Windows: PowerShell, kept
+ * open after `script` ends (-NoExit, the counterpart of the trailing `exec bash`, so
+ * the pane survives the agent exiting and anything typed there inherits the same
+ * environment). Encoded for the same reason as windowsCommand: psmux hands the
+ * command to `pwsh -Command`, one more parser that would otherwise see the quotes.
+ */
+export function windowsLaunchCommand(script) {
+  return `powershell -NoLogo -NoExit -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`;
+}
+
+/**
+ * The per-host shell adapter: the few constructs Maestro's commands need, spelled
+ * for the host's shell. Callers build a command from these instead of branching on
+ * the OS themselves, where the command is the same apart from its plumbing.
+ *
+ *   quote(s)          a literal argument
+ *   target(name)      a tmux -t for a SESSION
+ *   pane(name)        a tmux -t for a session's active PANE
+ *   seq(cmds)         run in order, stop at the first failure, exit with its code
+ *   sleep(seconds)
+ *   quiet(cmd)        discard stderr
+ *   exitCode(cmd)     run cmd, exit with ITS exit code
+ *   dirExists(path)   exit 0 if a directory, 1 if not
+ *   mkdirP(path)
+ *
+ * psmux differs from tmux on targets: it has NO prefix matching (so a bare name is
+ * already exact), and it does not understand tmux's `=name` exact-match syntax on
+ * every command -- `kill-session -t =name` returns 0 and kills nothing, and
+ * `attach -t =name` says the session doesn't exist. So Windows targets are bare.
+ */
+const POSIX_SHELL = {
+  kind: 'posix',
+  quote: (s) => shellQuote(s),
+  target: (name) => shellQuote(`=${name}`),
+  pane: (name) => shellQuote(`=${name}:`),
+  seq: (cmds) => cmds.join(' && '),
+  sleep: (sec) => `sleep ${Number(sec)}`,
+  quiet: (cmd) => `${cmd} 2>/dev/null`,
+  exitCode: (cmd) => cmd,
+  dirExists: (p) => `test -d ${shellQuote(p)}`,
+  mkdirP: (p) => `mkdir -p ${shellQuote(p)}`,
+};
+
+const WINDOWS_SHELL = {
+  kind: 'windows',
+  quote: (s) => psQuote(s),
+  target: (name) => psQuote(name),
+  pane: (name) => psQuote(name),
+  // PowerShell 5.1 has no &&. A native program's status is $LASTEXITCODE; the
+  // explicit exit makes the script's own exit code that of the last command, so
+  // callers can tell "tmux said no" (1) from "ssh failed" (255) as on POSIX.
+  seq: (cmds) => cmds.map((c) => `${c}; if ($LASTEXITCODE) { exit $LASTEXITCODE }`).join('; ') + '; exit 0',
+  sleep: (sec) => `Start-Sleep -Milliseconds ${Math.round(Number(sec) * 1000)}`,
+  quiet: (cmd) => `${cmd} 2>$null`,
+  exitCode: (cmd) => `${cmd}; exit $LASTEXITCODE`,
+  dirExists: (p) => `if (Test-Path -LiteralPath ${psQuote(p)} -PathType Container) { exit 0 } else { exit 1 }`,
+  mkdirP: (p) => `$null = New-Item -ItemType Directory -Force -Path ${psQuote(p)}; if (-not $?) { exit 1 }`,
+};
+
+export function shellFor(host) {
+  return isWindows(host) ? WINDOWS_SHELL : POSIX_SHELL;
 }
 
 /**
@@ -59,6 +178,7 @@ export function sshBaseArgs(host) {
  * under the bare non-interactive SSH environment
  */
 export function remoteWrap(host, command) {
+  if (isWindows(host)) return windowsCommand(host, command);
   const prefix = host.path_prefix || DEFAULT_PATH_PREFIX;
   return `export PATH=${prefix}:$PATH; ${command}`;
 }
@@ -136,6 +256,12 @@ export function isHostUnreachable(err) {
  * the user had just typed — into the UI, while never actually saying the host was
  * asleep. Report the condition instead, and never echo the command.
  */
+// A Windows login shell (PowerShell) writes its progress records to stderr as a
+// CLIXML blob ("#< CLIXML" then <Objs ...>), which is never the error worth showing.
+function isClixml(line) {
+  return line.startsWith('#< CLIXML') || line.startsWith('<Objs ');
+}
+
 export function describeHostError(err, host) {
   const name = (host && host.name) || 'the host';
   if (isHostUnreachable(err)) {
@@ -144,7 +270,7 @@ export function describeHostError(err, host) {
   const stderr = String((err && err.stderr) || '')
     .split('\n')
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter((l) => l && !isClixml(l));
   if (stderr.length) return `Host ${name}: ${stderr[stderr.length - 1]}`;
   return `Host ${name}: command failed`;
 }
@@ -153,6 +279,16 @@ export function describeHostError(err, host) {
  * Build the {file, args} pair for pty.spawn to attach to a tmux session
  */
 export function attachSpawnArgs(host, sessionName) {
+  if (isWindows(host)) {
+    // psmux attaches fine over `ssh -t` (verified on pippin-meas: renders, takes
+    // input, resizes, and the session survives the ssh being killed), but only by
+    // the BARE name -- see shellFor().
+    return {
+      file: 'ssh',
+      args: [...sshBaseArgs(host), '-t', host.ssh_target,
+        windowsCommand(host, `tmux attach-session -t ${psQuote(sessionName)}`)],
+    };
+  }
   // `=` forces an EXACT session match — tmux otherwise prefix-matches `-t`, so
   // attaching to `maestro` would land in `maestro_shell`. See tmux.js target().
   const exact = `=${sessionName}`;
@@ -181,6 +317,7 @@ export async function testHost(host) {
   } catch (err) {
     updateHostStatus(host.id, 'offline');
     const raw = (err.stderr || err.message || 'Connection failed').toString().trim();
-    return { ok: false, error: raw.split('\n')[0] };
+    const line = raw.split('\n').map((l) => l.trim()).find((l) => l && !isClixml(l));
+    return { ok: false, error: line || 'Connection failed' };
   }
 }

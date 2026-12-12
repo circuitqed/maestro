@@ -1,8 +1,8 @@
 import { getAgents, updateAgentStatus, updateAgentLastSeen, getHost, updateHostStatus } from './db.js';
 import { startAgentSession } from './agentStart.js';
-import { getTmuxSessions, paneTarget } from './tmux.js';
+import { getTmuxSessions, paneTarget, normalizeWindowsPane } from './tmux.js';
 import { getProvider } from './providers.js';
-import { execOnHost, isRemote } from './hosts.js';
+import { execOnHost, isRemote, shellFor, isWindows } from './hosts.js';
 
 // Agent activity tracking
 // Map of agentId -> { lastActivity: Date, state: 'busy'|'idle', sessionName: string, hostId: number|null, host: object|null, lastContent: string }
@@ -88,9 +88,9 @@ async function capturePaneContent(sessionName, host = null) {
   try {
     const { stdout } = await execOnHost(
       host,
-      `tmux capture-pane -t ${paneTarget(sessionName)} -p -S -20 2>/dev/null`
+      shellFor(host).quiet(`tmux capture-pane -t ${paneTarget(sessionName, host)} -p -S -20`)
     );
-    return stdout;
+    return isWindows(host) ? normalizeWindowsPane(stdout) : stdout;
   } catch {
     return null;
   }
