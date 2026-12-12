@@ -44,16 +44,20 @@ export default function IdeaBox() {
     fetch('/api/hosts', { credentials: 'include' }).then((r) => r.json()).then((h) => setHosts(Array.isArray(h) ? h : [])).catch(() => {});
   }, []);
 
-  // Accounts signed in on the chosen machine, for the account picker.
+  // Accounts signed in on the chosen machine, for the account picker. Which accounts
+  // depends on the provider: Anthropic config dirs for Claude, agy homes for
+  // Antigravity. Codex has no account picker yet (it uses the machine's ~/.codex login).
+  const provider = (card && card.provider) || 'claude';
   useEffect(() => {
     if (!card) return undefined;
+    if (provider === 'codex') { setAccounts([]); return undefined; }
     let live = true; // a slower reply for the previous machine must not win
     setAccounts(null);
-    fetch(`/api/agents/accounts?hostId=${encodeURIComponent(card.hostId)}`, { credentials: 'include' })
+    fetch(`/api/agents/accounts?hostId=${encodeURIComponent(card.hostId)}&provider=${provider}`, { credentials: 'include' })
       .then((r) => r.json()).then((a) => { if (live) setAccounts(Array.isArray(a) ? a : []); })
       .catch(() => { if (live) setAccounts([]); });
     return () => { live = false; };
-  }, [card && card.hostId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [card && card.hostId, provider]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The "Started …" line is a receipt, not state: it used to stay until the page
   // reloaded. A failure (yap or GitHub) is kept longer, since it asks for action.
@@ -146,7 +150,11 @@ export default function IdeaBox() {
           </div>
           <div>
             <span className={label}>Machine{card.why ? ` · ${card.why}` : ''}</span>
-            <select className={field} value={card.hostId} onChange={(e) => setCard((c) => ({ ...c, hostId: Number(e.target.value), claudeConfigDir: undefined }))}>
+            <select className={field} value={card.hostId} onChange={(e) => {
+              const h = hosts.find((x) => x.id === Number(e.target.value));
+              // Windows hosts run Claude only.
+              setCard((c) => ({ ...c, hostId: Number(e.target.value), claudeConfigDir: undefined, agyHome: undefined, ...(h && h.os === 'windows' ? { provider: 'claude' } : {}) }));
+            }}>
               {hosts.map((h) => (
                 <option key={h.id} value={h.id}>{h.name}{h.status === 'offline' ? ' (offline)' : ''}</option>
               ))}
@@ -170,6 +178,23 @@ export default function IdeaBox() {
             </select>
           </div>
           <div>
+            <span className={label}>AI</span>
+            <select
+              className={field}
+              value={provider}
+              onChange={(e) => setCard((c) => ({ ...c, provider: e.target.value, agyHome: undefined }))}
+            >
+              <option value="claude">Claude Code</option>
+              <option value="codex" disabled={host && host.os === 'windows'}>OpenAI Codex</option>
+              <option value="antigravity" disabled={host && host.os === 'windows'}>Google Antigravity (Gemini)</option>
+            </select>
+          </div>
+          <div>
+            <span className={label}>Model (blank = the default)</span>
+            <input className={field} value={card.model || ''} onChange={set('model')} placeholder={provider === 'claude' ? 'e.g. claude-fable-5-2' : ''} />
+          </div>
+          {provider === 'claude' && (
+          <div>
             <span className={label}>Account</span>
             <select
               className={field}
@@ -183,6 +208,28 @@ export default function IdeaBox() {
               {accounts === null && <option disabled>Loading…</option>}
             </select>
           </div>
+          )}
+          {provider === 'antigravity' && (
+          <div>
+            <span className={label}>Google account</span>
+            <select
+              className={field}
+              value={card.agyHome || ''}
+              onChange={(e) => setCard((c) => ({ ...c, agyHome: e.target.value || undefined }))}
+            >
+              {(accounts || []).map((a) => (
+                <option key={a.dir || 'default'} value={a.isDefault ? '' : a.dir}>{a.label || a.dir}{a.isDefault && !/default/i.test(a.label || '') ? ' (default)' : ''}{a.usable === false ? ' (not signed in)' : ''}</option>
+              ))}
+              {accounts === null && <option disabled>Loading…</option>}
+            </select>
+          </div>
+          )}
+          {provider === 'codex' && (
+          <div>
+            <span className={label}>Account</span>
+            <div className="text-xs text-gray-400 py-1.5">The machine's own Codex login (~/.codex).</div>
+          </div>
+          )}
           <div>
             <span className={label}>Web address (blank = none)</span>
             <input

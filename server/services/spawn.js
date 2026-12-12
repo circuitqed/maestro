@@ -65,6 +65,19 @@ function gatewayKey() {
   return { key: env.ANTHROPIC_AUTH_TOKEN, base: env.ANTHROPIC_BASE_URL.replace(/\/$/, '') };
 }
 
+// Harnesses the idea box can start. Each needs a way to tell that its composer is up
+// before the first message is typed (deliverFirst); anything else waits for a person.
+export const PROVIDER_CHOICES = ['claude', 'codex', 'antigravity'];
+const COMPOSER = {
+  // Claude follows the ❯ with a no-break space, which \s covers and ' ' does not.
+  claude: /^\s*❯(\s|$)/m,
+  // Codex: "› " then the placeholder or nothing.
+  codex: /^\s*›(\s|$)/m,
+  // Antigravity: a bare ">" line with a rule right below it (history lines like
+  // "> /model" have no rule under them).
+  antigravity: /^>(\s[^\n]*)?\n[─━]/m,
+};
+
 function slug(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
@@ -207,6 +220,8 @@ export async function draft(idea) {
  "why": a few words on the host choice,
  "url": if the idea is something people open in a browser (a web app, site, dashboard, form, API others call), a public hostname for it, else null. Lab and research things go on circuitqed.com, Dave's personal projects on lazybrains.com; a short memorable subdomain (e.g. "inventory.circuitqed.com"). Use a hostname Dave named if he gave one,
  "github": the GitHub repo for its code as "owner/name", or null. Almost every agent that writes code wants one: lab and research work goes under "SchusterLab", Dave's personal projects under "circuitqed"; the name is usually the agent's name. null only for an agent that writes no code (a monitor, a one-off question),
+ "provider": which coding agent runs it: "claude" (Claude Code; the default, use it unless Dave asks otherwise), "codex" (OpenAI Codex CLI, when he says Codex, GPT or OpenAI) or "antigravity" (Google Antigravity, when he says Gemini, Google or Antigravity),
+ "model": a model name only if Dave named one (e.g. "DeepSeek V4.1 Flash"), else null,
  "access": who may open the url: "lab" (Stanford Google accounts and Dave; the default for lab tools), "dave" (only Dave), "anyone" (any Google account), or "public" (no login, only for things meant to be public),
  "firstPrompt": the first message the agent will receive: Dave's idea restated as a clear task, keeping every specific he gave (names, numbers, machines), adding nothing he didn't ask for. Written to the agent in second person. Plain text.}
 
@@ -237,6 +252,7 @@ ${projectsText}`;
   const host = hosts.find((h) => h.name === card.host) || hosts.find((h) => !isRemote(h));
   const project = card.project ? projects.find((p) => p.name === card.project) : null;
   const name = slug(card.name) || slug(text.split(/\s+/).slice(0, 3).join('-')) || 'new-agent';
+  const provider = PROVIDER_CHOICES.includes(card.provider) && host.os !== 'windows' ? card.provider : 'claude';
   return {
     idea: text,
     name,
@@ -249,6 +265,8 @@ ${projectsText}`;
     description: String(card.description || '').slice(0, 300),
     why: String(card.why || '').slice(0, 200),
     firstPrompt: String(card.firstPrompt || text),
+    provider,
+    model: cleanModel(card.model),
     claudeConfigDir: defaultAccountFor(host.id),
     url: validHostname(card.url) ? String(card.url).toLowerCase() : '',
     access: ACCESS.includes(card.access) ? card.access : 'lab',
@@ -283,6 +301,21 @@ async function pretrust(host, dir, configDir) {
   const cmd = `f=$(mktemp) && echo ${shellQuote(b64)} | base64 -d > "$f" && python3 "$f" ${configDir ? shellQuote(cfg) : `"${cfg}"`} ${shellQuote(dir)}; r=$?; rm -f "$f"; exit $r`;
   if (isRemote(host)) await execOnHost(host, cmd);
   else await runLocal(cmd);
+}
+
+// Codex asks "Do you trust this folder?" on the first start in a new directory. The
+// answer is kept in ~/.codex/config.toml as a [projects."<dir>"] table; add one unless
+// that directory already has it.
+async function pretrustCodex(host, dir) {
+  const table = `[projects.${JSON.stringify(dir)}]`;
+  const add = `\n${table}\ntrust_level = "trusted"\n`;
+  const cmd = `c="\${CODEX_HOME:-$HOME/.codex}/config.toml"; mkdir -p "$(dirname "$c")" && touch "$c" && { grep -qF ${shellQuote(table)} "$c" || printf '%s' ${shellQuote(add)} >> "$c"; }`;
+  if (isRemote(host)) await execOnHost(host, cmd);
+  else await runLocal(cmd);
+}
+
+function cleanModel(m) {
+  return typeof m === 'string' ? m.replace(/[\r\n]/g, ' ').trim().slice(0, 80) : '';
 }
 
 // The project's own settings: connectors off before the first start, so an agent that
@@ -338,7 +371,8 @@ function firstMessage(card, agent, host, dir, yapOk, web = null, github = null) 
 
 // Deliver the first message once the composer is up. A trust prompt or any other
 // widget means a person has to act: wait for them rather than type into it.
-async function deliverFirst(agentId, host, text) {
+async function deliverFirst(agentId, host, text, provider = 'claude') {
+  const composer = COMPOSER[provider] || COMPOSER.claude;
   const until = Date.now() + 15 * 60 * 1000;
   let sawComposer = 0;
   while (Date.now() < until) {
@@ -350,8 +384,7 @@ async function deliverFirst(agentId, host, text) {
     if (looksLikePrompt(pane)) { sawComposer = 0; continue; }
     // The composer is a ❯ line between two rules; wait for two looks in a row so a
     // half-drawn start screen doesn't get the paste.
-    // (Claude follows the ❯ with a no-break space, which \s covers and ' ' does not.)
-    if (/^\s*❯(\s|$)/m.test(pane)) sawComposer++;
+    if (composer.test(pane)) sawComposer++;
     else sawComposer = 0;
     if (sawComposer >= 2) {
       try { await sendText(agent.screen_session, text, host); } catch (err) { console.error('spawn: first message failed', err.message); }
@@ -431,19 +464,30 @@ export async function spawn(card, { userId = null, registerAgent } = {}) {
     web = await setupUrl(host, String(card.url).trim().toLowerCase(), ACCESS.includes(card.access) ? card.access : 'lab');
   }
 
-  const configDir = card.claudeConfigDir === undefined ? defaultAccountFor(host.id) : (card.claudeConfigDir || null);
-  try { await pretrust(host, dir, configDir); } catch (err) { console.error('spawn: pretrust failed', err.message); }
+  const provider = PROVIDER_CHOICES.includes(card.provider) ? card.provider : 'claude';
+  if (provider !== 'claude' && host.os === 'windows') throw new Error(`Only Claude runs on Windows hosts (${host.name}).`);
+  const model = cleanModel(card.model);
+  let account = {};
+  if (provider === 'claude') {
+    const configDir = card.claudeConfigDir === undefined ? defaultAccountFor(host.id) : (card.claudeConfigDir || null);
+    if (configDir) account = { claudeConfigDir: configDir };
+    try { await pretrust(host, dir, configDir); } catch (err) { console.error('spawn: pretrust failed', err.message); }
+  } else if (provider === 'antigravity') {
+    if (card.agyHome) account = { agyHome: String(card.agyHome) };
+  } else if (provider === 'codex') {
+    try { await pretrustCodex(host, dir); } catch (err) { console.error('spawn: codex trust failed', err.message); }
+  }
 
   let hostSessions = [];
   try { hostSessions = (await getTmuxSessions(host)).map((s) => s.name); } catch { hostSessions = []; }
   const session = uniqueSessionName(host.id, sanitizeSessionName(name), hostSessions);
   if (!isValidSessionName(session)) throw new Error('Could not make a valid session name.');
   const config = {
-    provider: 'claude', ...(configDir ? { claudeConfigDir: configDir } : {}), spawnedFrom: String(card.idea || '').slice(0, 1000),
+    provider, ...account, ...(model ? { model } : {}), spawnedFrom: String(card.idea || '').slice(0, 1000),
     ...(web ? { url: web.url, port: web.port, access: web.access } : {}),
   };
   const agent = createAgent(project.id, name, session, 'stopped', config, host.id, dir);
-  if (project.path && !isRemote(host)) appendAgentLane(project.path, name, 'claude');
+  if (project.path && !isRemote(host)) appendAgentLane(project.path, name, provider);
 
   // yap: the token goes straight into a file on the host; it never passes through here
   // as text we keep, log, or show.
@@ -467,10 +511,10 @@ export async function spawn(card, { userId = null, registerAgent } = {}) {
 
   const fresh = getAgent(agent.id);
   await startAgentSession(fresh, host, { registerAgent });
-  deliverFirst(agent.id, host, firstMessage({ ...card, description }, fresh, host, dir, yapOk, web, github))
+  deliverFirst(agent.id, host, firstMessage({ ...card, description }, fresh, host, dir, yapOk, web, github), provider)
     .catch((err) => console.error('spawn: deliver', err.message));
 
-  return { agent: getAgent(agent.id), dir, project: getProject(project.id), yap: yapOk, web, github };
+  return { agent: getAgent(agent.id), dir, project: getProject(project.id), yap: yapOk, web, github, provider };
 }
 
 /**
