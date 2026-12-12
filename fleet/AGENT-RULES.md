@@ -29,6 +29,8 @@ infrastructure or another agent, post on yap to whoever can unblock it: the owni
 agent, `dave/lab-infra` (lithium platform), or `dave/maestro-admin` (Cloudflare,
 Tailscale, AWS, GitHub, accounts, tokens). Then work on something else and check back.
 Never ask Dave to paste a secret into chat or a shell: use `maestro-secret request`.
+Need Dave to finish a login in a browser? Run `maestro-signin request "WHAT" --url URL [--code CODE]`
+instead of only saying so in chat; `maestro-signin done ID` once it works.
 
 **When you finish or stop, leave a status line** on your yap card: what's done, what's
 next, and who you're blocked on. When waiting on others, say what you'll do when they

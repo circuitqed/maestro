@@ -8,6 +8,7 @@ import HostsView from './HostsView';
 import BoardView from './BoardView';
 import EmailBoard from './EmailBoard';
 import { SecretRequests } from './Secrets';
+import { useSignins, SigninCards } from './Signins';
 import { isUnresponsive } from '../lib/agentState';
 import AddAgentForm from './AddAgentForm';
 import SwarmRow from './SwarmRow';
@@ -97,6 +98,9 @@ function Dashboard() {
     const id = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(id);
   }, []);
+
+  // Agents asking Dave to finish a browser login (maestro-signin). Admin-only route.
+  const { pending: signins, reload: reloadSignins } = useSignins(user?.role === 'admin');
 
   // Refresh the agent list (fresh status + sort timestamps) whenever any agent
   // changes state on the notifications socket — keeps the tab live in realtime.
@@ -478,8 +482,10 @@ function Dashboard() {
       {/* Agents stopped on a prompt only a person can answer (permission, question,
           dialog). Above both views, never collapsed, oldest first: each one is
           blocked until someone opens it, and nothing else on the page says so. */}
-      {waitingAgents.length > 0 && view !== 'board' && view !== 'email' && (
-        <Section title="Needs you" count={waitingAgents.length} variant="waiting">
+      {(waitingAgents.length + signins.length) > 0 && view !== 'board' && view !== 'email' && (
+        <Section title="Needs you" count={waitingAgents.length + signins.length} variant="waiting">
+          {/* Sign-ins first: each is an agent that told us it is stuck until Dave logs in. */}
+          {signins.length > 0 && <div className={waitingAgents.length ? 'mb-2' : ''}><SigninCards pending={signins} onDone={reloadSignins} /></div>}
           <div className="space-y-2">
             {waitingAgents.map((agent) => (
               <AgentRow key={agent.id} agent={agent} showProject />

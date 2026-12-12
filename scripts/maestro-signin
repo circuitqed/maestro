@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# maestro-signin — ask Dave to finish a login in a browser, as a "Needs you" card.
+#
+#   maestro-signin request "WHAT" [--url URL] [--code CODE] [--note "..."]
+#        e.g. maestro-signin request "Claude login for ~/.claude-accts/lab" --url https://claude.ai/oauth/...
+#             maestro-signin request "GitHub device login" --url https://github.com/login/device --code ABCD-1234
+#        A card appears in Maestro's Needs-you area and Dave's phone buzzes (again
+#        after 2 h if still open). URL must be https. CODE is the short one-time code a
+#        login flow shows you to type; never a password, token or key (maestro-secret).
+#        Asking again with the same WHAT updates the open card (e.g. a fresh code).
+#   maestro-signin done ID       you saw the login work: closes the card
+#   maestro-signin cancel ID     no longer needed: closes the card
+#   maestro-signin status ID
+#
+# When Dave marks it done or dismisses it, you get a [maestro] notice in your pane.
+set -euo pipefail
+if [ -z "${MAESTRO_URL:-}" ] && [ -r "$HOME/.maestro/env" ]; then . "$HOME/.maestro/env"; fi
+BASE="${MAESTRO_URL:-http://localhost:7007}"
+TOKEN_FILE="${MAESTRO_AGENT_TOKEN_FILE:-$HOME/.maestro/agent-token}"
+die() { printf '%s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+[ -r "$TOKEN_FILE" ] || die "no agent token at $TOKEN_FILE"
+SESSION="${MAESTRO_SESSION:-}"
+if [ -z "$SESSION" ] && [ -n "${TMUX:-}" ]; then SESSION="$(tmux display-message -p '#S' 2>/dev/null || true)"; fi
+[ -n "$SESSION" ] || die "cannot tell which agent this is: not inside tmux and no MAESTRO_SESSION set"
+H=(-H "X-Maestro-Agent-Token: $(cat "$TOKEN_FILE")" -H "X-Maestro-Session: $SESSION")
+case "${1:-}" in
+  request)
+    shift; [ $# -ge 1 ] || die 'usage: maestro-signin request "WHAT" [--url URL] [--code CODE] [--note "..."]'
+    W="$1"; shift; U=""; C=""; N=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --url) U="${2:-}"; shift 2 ;;
+        --code) C="${2:-}"; shift 2 ;;
+        --note) N="${2:-}"; shift 2 ;;
+        *) die "unknown option: $1" ;;
+      esac
+    done
+    W="$W" U="$U" C="$C" N="$N" python3 -c 'import json,os; print(json.dumps({"what":os.environ["W"],"url":os.environ["U"] or None,"code":os.environ["C"] or None,"note":os.environ["N"] or None}))' \
+      | curl -sS --fail-with-body -X POST "$BASE/api/agent/signins" "${H[@]}" -H 'Content-Type: application/json' --data-binary @-
+    echo; echo "Asked. Dave sees a card in Maestro (and on his phone). Carry on with other work; run maestro-signin done ID once you see the login worked." ;;
+  done|cancel) [[ "${2:-}" =~ ^[0-9]+$ ]] || die "usage: maestro-signin $1 ID"
+    curl -sS --fail-with-body -X POST "$BASE/api/agent/signins/$2/$1" "${H[@]}"; echo ;;
+  status) [[ "${2:-}" =~ ^[0-9]+$ ]] || die "usage: maestro-signin status ID"
+    curl -sS --fail-with-body "$BASE/api/agent/signins/$2" "${H[@]}"; echo ;;
+  *) usage ;;
+esac

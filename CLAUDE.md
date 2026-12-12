@@ -744,6 +744,22 @@ argv, a pane or chat; only path, time and fingerprint are kept. Paths must be `~
 no `..`, not `~/.ssh/` or shell rc files; an existing file is kept unless replace was asked.
 Complements claim links (services that issue their own credentials).
 
+### Sign-in requests: `maestro-signin` (2026-12-12)
+
+`services/signins.js`, `routes/signins.js` (admin), `Signins.jsx`. Sign-ins were a top
+bottleneck: an agent needing Dave to finish a browser login (a fresh config dir's
+`/login`, an Antigravity Google code, an Access/app sign-in, a device code) said so
+mid-reply and sat 10+ hours, since "Needs you" only caught numbered prompt widgets.
+`maestro-signin request "WHAT" [--url https://...] [--code CODE] [--note ...]` (POST
+`/api/agent/signins`, caller = its tmux session) adds a row to `signin_requests`; a
+card shows in the **Needs you** section above the waiting agents (open page, code with
+Copy, Open agent, Done, Dismiss), admins get a Web Push (tag `signin-<id>`, opens the
+agent) and one reminder after 2 h if still pending (5-min sweep). Done/Dismiss tells the
+agent in its pane with the secrets flow's safe delivery; the agent can close its own
+with `maestro-signin done|cancel ID`. Request/done/cancel are in the activity log. Asking
+again with the same WHAT updates the open card. url must be https; `code` is a short
+one-time login code (shown to the admin by design), never a secret: those use maestro-secret.
+
 ### One-time claim links: `/api/claim` (2026-12-11)
 
 `services/claims.js`, `routes/claims.js`. For a machine Maestro can't reach (not a host,

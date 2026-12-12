@@ -15,6 +15,7 @@ import { gatewayUsage } from '../services/gatewayUsage.js';
 import { tokenSpendForAgent } from '../services/tokenSpend.js';
 import { metered, billed, awsProjectFor } from '../services/awsMeter.js';
 import { requestClear, cancelClear } from '../services/selfClear.js';
+import { requestSignin, signinStatus, closeByAgent } from '../services/signins.js';
 import { requestSecret, requestStatus, isIssuer, pendingForIssuer, fulfilByIssuer } from '../services/secrets.js';
 import { isTriageAgent, upsertCards, knownThreads, pendingActions, finishAction, passDone } from '../services/emailTriage.js';
 import {
@@ -113,6 +114,21 @@ router.post('/secrets/:id/fulfil', issuerOnly, async (req, res) => {
 });
 router.get('/secrets/:id', (req, res) => {
   try { res.json(requestStatus(req.agent, Number(req.params.id))); } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
+// --- Sign-ins (maestro-signin): Dave must finish a browser login for the caller.
+const sfail = (res, err) => res.status(err.status || 500).json({ error: err.message });
+router.post('/signins', (req, res) => {
+  try { res.json(requestSignin(req.agent, req.body || {})); } catch (err) { sfail(res, err); }
+});
+router.get('/signins/:id', (req, res) => {
+  try { res.json(signinStatus(req.agent, Number(req.params.id))); } catch (err) { sfail(res, err); }
+});
+router.post('/signins/:id/done', (req, res) => {
+  try { res.json(closeByAgent(req.agent, Number(req.params.id), 'done')); } catch (err) { sfail(res, err); }
+});
+router.post('/signins/:id/cancel', (req, res) => {
+  try { res.json(closeByAgent(req.agent, Number(req.params.id), 'cancelled')); } catch (err) { sfail(res, err); }
 });
 
 // --- Email triage (maestro-email) --------------------------------------------------

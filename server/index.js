@@ -48,8 +48,10 @@ import { startYapPush } from './services/yapPush.js';
 import { initEmailTables, startEmailTriage } from './services/emailTriage.js';
 import emailRoutes from './routes/email.js';
 import secretRoutes from './routes/secrets.js';
+import signinRoutes from './routes/signins.js';
 import { publicClaims, adminClaims } from './routes/claims.js';
 import { initSecretTables } from './services/secrets.js';
+import { initSigninTables, startSigninReminders } from './services/signins.js';
 import { startAwsMeter } from './services/awsMeter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -132,6 +134,7 @@ app.use('/api/push', pushRoutes);
 app.use('/api/claim', publicClaims);   // one-time claim links (public; id is the capability)
 app.use('/api/claims', adminClaims);   // issue one (admin)
 app.use('/api/secrets', secretRoutes);  // secret submitter (admin)
+app.use('/api/signins', signinRoutes);  // sign-in requests from agents (admin)
 app.use('/api/email', emailRoutes);  // email triage board (admin)
 app.use('/api/shepherd', shepherdRoutes);  // agent progress reviews + flags
 app.use('/api/spawn', spawnRoutes);  // idea box: one sentence -> a set-up, running agent  // Web Push subscriptions (phone notifications)
@@ -293,6 +296,8 @@ initDb().then(() => {
       initTaskTables();
       initEmailTables();
       initSecretTables();
+      initSigninTables();
+      startSigninReminders();
       ensureAgentApiToken();
       startTaskRunner(5000);
       // Swarms. initSwarmItems is separate because swarm.js owns the money tables
