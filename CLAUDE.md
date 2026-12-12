@@ -793,6 +793,17 @@ reads strangers' mail. **Gap:** `dave` is in the docker group (root-equivalent),
 agent can still reach /home/maestro through a container; the isolation is only real once
 ordinary agents run as a non-docker user with a self-service deploy command.
 
+### Fleet rules for every agent: `fleet/AGENT-RULES.md` (2026-12-12)
+
+From a review of a week of Dave's messages (about 620 across the fleet): most were approving,
+relaying, nudging or repeating rules. `fleet/AGENT-RULES.md` is the one source of the
+shared rules (visible and logged first; decide-yourself list; reservations need no
+permission; blocked -> yap the owner, lab-infra or maestro-admin; status on the yap card;
+repeated preferences). `scripts/sync-agent-rules.sh` writes it as a marked block into
+`~/.claude/CLAUDE.md` and every `~/.claude-accts/*/CLAUDE.md` that is its own file, on every
+host (re-running replaces the block). Edit the source, then re-run the script; never edit the
+block in place. Keep it short: every agent pays for it on every turn.
+
 ### Quick open: Cmd+K
 
 `AgentPalette.jsx`, mounted beside Layout in App.jsx. Cmd+K (Ctrl+K off a Mac) opens a
