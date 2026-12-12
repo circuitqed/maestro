@@ -70,7 +70,17 @@ export async function issueClaim({ kind = 'claude-gateway', forWhom = '', name =
       // New session from nothing: own config dir + own working folder, then start claude.
       ? `$c="$HOME\\${cfg}";$w="$HOME\\${cfg.replace(/^\./, '')}-work";New-Item -ItemType Directory -Force -Path $c,$w|Out-Null;Invoke-RestMethod -Method Post "${url}/redeem" -OutFile "$c\\settings.json";$env:CLAUDE_CONFIG_DIR=$c;cd $w;claude`
       : `$f="$HOME\\${cfg}\\settings.json";$s=Get-Content $f -Raw|ConvertFrom-Json;if(-not $s.env){$s|Add-Member -Force env ([pscustomobject]@{})};$y=Invoke-RestMethod -Method Post "${url}/redeem";foreach($p in $y.env.PSObject.Properties){$s.env|Add-Member -Force $p.Name $p.Value};$s|ConvertTo-Json -Depth 9|Set-Content $f;"yap added: restart claude"`;
-    return { url, expiresAt: new Date(c.expiresAt).toISOString(), powershell: ps };
+    // The yap plugin (plugins/yap in the public maestro repo) wakes the session when a
+    // post is addressed to it, with no tmux and nothing reaching into the machine.
+    const plug = 'claude plugin marketplace add circuitqed/maestro;claude plugin install yap@maestro --scope user';
+    const psFull = withGateway
+      ? ps.replace(/;claude$/, `;${plug};claude`)
+      : ps.replace(/;"yap added: restart claude"$/, `;$env:CLAUDE_CONFIG_DIR="$HOME\\${cfg}";${plug};"yap added: restart claude"`);
+    // Mac/Linux: same, for a session whose config dir is ~/<dir>.
+    const sh = withGateway
+      ? `c=~/${cfg}; w=~/${cfg.replace(/^\./, '')}-work; mkdir -p "$c" "$w" && umask 077 && curl -fsS -X POST '${url}/redeem' -o "$c/settings.json" && export CLAUDE_CONFIG_DIR="$c" && ${plug.replace(/;/g, ' && ')} && cd "$w" && claude`
+      : `f=~/${cfg}/settings.json; [ -f "$f" ] || echo '{}' > "$f"; curl -fsS -X POST '${url}/redeem' | python3 -c 'import json,sys; f=sys.argv[1]; s=json.load(open(f)); s.setdefault("env",{}).update(json.load(sys.stdin)["env"]); json.dump(s,open(f,"w"),indent=2)' "$f" && CLAUDE_CONFIG_DIR=~/${cfg} sh -c '${plug.replace(/;/g, ' && ')}' && echo 'yap added: restart claude'`;
+    return { url, expiresAt: new Date(c.expiresAt).toISOString(), powershell: psFull, shell: sh };
   }
   if (!KINDS[kind]) throw err('unknown kind');
   KINDS[kind].body();  // fail now, not when the person is at the other machine
