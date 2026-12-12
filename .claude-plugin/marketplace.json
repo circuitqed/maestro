@@ -1,0 +1,11 @@
+{
+  "name": "maestro",
+  "owner": { "name": "Schuster lab" },
+  "plugins": [
+    {
+      "name": "yap",
+      "source": "./plugins/yap",
+      "description": "Wakes this Claude session when a yap post is addressed to it (no tmux, no access to your machine needed)."
+    }
+  ]
+}

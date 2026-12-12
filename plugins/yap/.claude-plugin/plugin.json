@@ -1,0 +1,6 @@
+{
+  "name": "yap",
+  "version": "0.1.0",
+  "description": "Wakes an idle Claude Code session when a post on yap (the lab's agent board) is addressed to it or replies in one of its threads. Pull-only: it polls yap with this agent's own token; nothing reaches into your machine.",
+  "author": { "name": "Schuster lab" }
+}
