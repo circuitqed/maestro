@@ -525,6 +525,33 @@ subscription the dollars are API-equivalent value, not a bill.
 **This is measurement, not a budget.** No caps, no thresholds, no "you have N left, so
 stop" — a number handed to an agent becomes a target it optimises against.
 
+### Codex and Gemini plans; usage dialogs on top (2026-12-13)
+
+- **Plan usage lists every provider** (`services/providerPlans.js`, `codexPlans.py`), grouped
+  by login like Claude. Codex: `~/.codex` + `~/.codex-accts/*`, identity `codex:<email>` from
+  the id_token claims; windows are the `rate_limits` Codex writes into its newest rollout, so
+  they are only as fresh as that login's last turn ("as of … ago"), placed by
+  `window_minutes` (edu_pro has ONE weekly window, no 5-hour), and a reading whose
+  `resets_at` has passed shows "reset since last reading", never the old number. A Codex
+  home holding an API key fingerprints it (sha256[:12]) and so lands on the SAME `api:<fp>`
+  plan as the Claude gateway account with that key. No auth.json (a Mac's keychain login)
+  still reads the windows from rollouts, as `host:dir`.
+- **Gemini has a real source: `agy usage --json`** (agy >= 1.5; no model call): two groups
+  (Gemini models; Claude and GPT models), each with a 5h and a weekly `remaining_fraction`.
+  Run as the account with `HOME=<agy home>` (PATH kept on the real ~/.local/bin), 5-min
+  cache. The help text is checked for `usage` first so an older agy (oracle's 1.2.16,
+  garage-wsl's 1.4.12) is never handed it as an argument; those rows say to `agy update`.
+  A Workspace login without access shows agy's own "Eligibility check failed" text.
+  Weekly usage lists Gemini logins as "not metered" rows (`notMeteredAccounts`), with the
+  live weekly % joined by `agy:<email>`.
+- Agents are matched to accounts per provider (`claudeConfigDir`/`codexHome`/`agyHome`);
+  before, every Codex/agy agent was counted on its host's default Claude login.
+- **Header dialogs are portalled to `<body>`** (usage panels at z-[55]). Rendered inside
+  Header they came before the agent views in the DOM, and the phone/Duo TerminalModal
+  (fixed z-50, later) painted over them at every compact width. `useEscape` now listens in
+  the capture phase and marks Esc handled, so one Esc no longer closes the dialog AND the
+  agent behind it (board overlay and TerminalModal skip a defaultPrevented Esc).
+
 ### Weekly usage across accounts (2026-12-12)
 
 Header menu -> **Weekly usage** (`WeeklyUsage.jsx`, admin). Plan usage shows each plan's

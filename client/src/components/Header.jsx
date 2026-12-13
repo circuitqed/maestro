@@ -1,5 +1,6 @@
 import { StoreSecretDialog } from './Secrets';
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import UserManagement from './UserManagement';
 import ChangePassword from './ChangePassword';
@@ -270,23 +271,32 @@ function Header() {
         </div>
       </header>
 
-      {showChangePassword && (
-        <ChangePassword onClose={() => setShowChangePassword(false)} />
-      )}
-      {showUserManagement && (
-        <UserManagement onClose={() => setShowUserManagement(false)} />
-      )}
+      {/* Portalled to <body>: rendered here, these dialogs sat BEFORE the agent views in
+          the DOM, so at equal z-index an open agent (the phone/Duo TerminalModal is
+          fixed z-50 and comes later) painted over them. From the end of <body> they
+          are last, and win every tie. */}
+      {createPortal(
+        <>
+        {showChangePassword && (
+          <ChangePassword onClose={() => setShowChangePassword(false)} />
+        )}
+        {showUserManagement && (
+          <UserManagement onClose={() => setShowUserManagement(false)} />
+        )}
 
-      {showSecret && <StoreSecretDialog onClose={() => setShowSecret(false)} />}
-      {showPlanUsage && (
-        <PlanUsage onClose={() => setShowPlanUsage(false)} />
-      )}
-      {showWeeklyUsage && (
-        <WeeklyUsage onClose={() => setShowWeeklyUsage(false)} />
-      )}
-      {showPush && <PushSettings onClose={() => setShowPush(false)} />}
-      {showHostManagement && (
-        <HostManagement onClose={() => setShowHostManagement(false)} />
+        {showSecret && <StoreSecretDialog onClose={() => setShowSecret(false)} />}
+        {showPlanUsage && (
+          <PlanUsage onClose={() => setShowPlanUsage(false)} />
+        )}
+        {showWeeklyUsage && (
+          <WeeklyUsage onClose={() => setShowWeeklyUsage(false)} />
+        )}
+        {showPush && <PushSettings onClose={() => setShowPush(false)} />}
+        {showHostManagement && (
+          <HostManagement onClose={() => setShowHostManagement(false)} />
+        )}
+        </>,
+        document.body,
       )}
     </>
   );

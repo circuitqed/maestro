@@ -22,6 +22,7 @@
 import { readFileSync } from 'fs';
 import { getHosts, getAgents } from './db.js';
 import { listAccounts } from './accounts.js';
+import { listGeminiAccounts } from './geminiAccounts.js';
 import { execOnHostWithInput } from './hosts.js';
 import { costOf } from './pricing.js';
 
@@ -65,12 +66,13 @@ function priceModels(byModel) {
 async function scanHost(host) {
   const probeHost = host.ssh_target ? host : null;
   const since = Math.floor(Date.now() / 1000) - WEEKS * 7 * 86400;
-  const [accounts, raw] = await Promise.all([
+  const [accounts, raw, gemini] = await Promise.all([
     listAccounts(probeHost).catch(() => []),
     execOnHostWithInput(probeHost, `python3 - ${since}`, SCRIPT, { timeout: 300000 })
       .then(({ stdout }) => JSON.parse(String(stdout).trim().split('\n').pop())),
+    listGeminiAccounts(probeHost).catch(() => []),
   ]);
-  return { host, accounts, raw };
+  return { host, accounts, raw, gemini };
 }
 
 async function compute() {
@@ -178,10 +180,40 @@ async function compute() {
   }).filter((a) => Object.keys(a.weeks).length)
     .sort((x, y) => y.total - x.total);
 
+  // Gemini (agy) logins: agy writes no token counts, so there is nothing to meter,
+  // but they are accounts the fleet runs on and must not simply be absent. Same
+  // identity as Plan usage (agy:<email>) so the live weekly window joins the row.
+  const unmetered = new Map();
+  for (const r of results) {
+    if (!r.ok) continue;
+    const hostId = r.host.ssh_target ? r.host.id : null;
+    for (const g of r.gemini || []) {
+      if (!g.loggedIn) continue;
+      const identity = g.email ? `agy:${g.email}` : `${r.host.name}:${dirKey(g.dir)}`;
+      const row = unmetered.get(identity) || {
+        identity, provider: 'antigravity', kind: g.authMethod || 'google',
+        name: g.email || `${r.host.name}:${g.dir}`, hosts: new Set(), agents: new Set(),
+        reason: 'agy records no token counts',
+      };
+      row.hosts.add(r.host.name);
+      for (const a of agents) {
+        const cfg = a.config || {};
+        if (cfg.provider !== 'antigravity' || (a.host_id || null) !== hostId) continue;
+        const pinned = dirKey(cfg.agyHome);
+        if (pinned ? pinned === dirKey(g.dir) : g.isDefault) row.agents.add(a.name);
+      }
+      unmetered.set(identity, row);
+    }
+  }
+  const notMeteredAccounts = [...unmetered.values()]
+    .map((r) => ({ ...r, hosts: [...r.hosts].sort(), agents: [...r.agents].sort() }))
+    .sort((a, b) => b.agents.length - a.agents.length || a.name.localeCompare(b.name));
+
   return {
     weeks,
     weekStartsOn: 'Monday, Pacific time',
     accounts,
+    notMeteredAccounts,
     hostsScanned: results.filter((r) => r.ok).map((r) => r.host.name),
     hostsFailed: results.filter((r) => !r.ok).map((r) => ({ host: r.host.name, error: r.error })),
     notMetered: 'Antigravity (Gemini) records no token counts; Windows hosts are not scanned yet',

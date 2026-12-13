@@ -22,6 +22,7 @@ import { getAgents, getHosts } from './db.js';
 import { listAccounts } from './accounts.js';
 import { usageForAccount } from './usage.js';
 import { gatewayUsage } from './gatewayUsage.js';
+import { codexAccounts, geminiAccountsWithUsage } from './providerPlans.js';
 
 /** Normalise a config dir for comparison: agents store '' for the default account. */
 const dirKey = (dir) => String(dir || '').replace(/\/+$/, '');
@@ -47,12 +48,20 @@ export async function accountKindFor(host, configDir = '') {
   }
 }
 
-/** Does this agent's account match this (host, dir) pair? */
-function agentUsesAccount(agent, host, account) {
+/**
+ * Does this agent's account match this (host, dir) pair?
+ *
+ * Each provider pins its account with its own config field, and an agent with none
+ * runs on that provider's default. Matching on the Claude field alone credited every
+ * Codex and Antigravity agent to the host's default Claude login.
+ */
+const ACCOUNT_FIELD = { claude: 'claudeConfigDir', codex: 'codexHome', antigravity: 'agyHome' };
+function agentUsesAccount(agent, host, account, provider = 'claude') {
   const agentHostId = agent.host_id || null;
   const accountHostId = host ? host.id : null;
   if (agentHostId !== accountHostId) return false;
-  const agentDir = dirKey((agent.config || {}).claudeConfigDir);
+  if (((agent.config || {}).provider || 'claude') !== provider) return false;
+  const agentDir = dirKey((agent.config || {})[ACCOUNT_FIELD[provider]]);
   // An agent with no configDir uses the default account, whose dir ends in /.claude.
   if (!agentDir) return Boolean(account.isDefault);
   return agentDir === dirKey(account.dir);
@@ -63,7 +72,7 @@ function agentUsesAccount(agent, host, account) {
  * @param {boolean} [opts.includeAgents=true] attach the agents drawing on each plan
  * @returns {Promise<{plans: Array, hostsUnreachable: Array<string>, checkedAt: string}>}
  */
-export async function planUsage({ includeAgents = true } = {}) {
+export async function planUsage({ includeAgents = true, includeOthers = true } = {}) {
   const hosts = getHosts();
   const agents = getAgents();
 
@@ -131,6 +140,8 @@ export async function planUsage({ includeAgents = true } = {}) {
             ? `${account.label} · ${String(account.baseUrl || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`
             : null),
         kind: account.kind,
+        provider: 'claude',
+        providers: ['claude'],
         label: account.label,
         detail: account.detail || null,
         signedInOn: [],
@@ -201,14 +212,20 @@ export async function planUsage({ includeAgents = true } = {}) {
     }
   }
 
+  if (includeOthers) {
+    await addOtherProviders(byIdentity, hosts, agents, includeAgents);
+  }
+
   // Busiest first: that is the one about to stop someone's work. A subscription's
   // five-hour window and a gateway's share of its cap are different units but the
   // same question, so both feed the ranking -- otherwise a gateway at 52% sorts
   // below a subscription sitting at 2%.
+  // Whichever window is fullest: a Codex edu plan has only a weekly window, and a
+  // weekly window at 95% stops work as surely as a five-hour one.
   const pressure = (p) => {
-    if (p.fiveHour && typeof p.fiveHour.utilization === 'number') return p.fiveHour.utilization;
-    if (p.budget && typeof p.budget.utilization === 'number') return p.budget.utilization;
-    return -1;
+    const v = [p.fiveHour, p.sevenDay, p.budget]
+      .map((w) => (w && typeof w.utilization === 'number' ? w.utilization : -1));
+    return Math.max(...v);
   };
   const plans = [...byIdentity.values()].sort((a, b) => {
     const d = pressure(b) - pressure(a);
@@ -217,7 +234,121 @@ export async function planUsage({ includeAgents = true } = {}) {
 
   return {
     plans,
-    hostsUnreachable: perHost.filter((p) => !p.ok).map((p) => p.host.name),
+    hostsUnreachable: [...new Set([
+      ...perHost.filter((p) => !p.ok).map((p) => p.host.name),
+      ...(byIdentity.unreachable || []),
+    ])],
     checkedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Codex and Antigravity plans, folded into the same identity map as Claude's.
+ *
+ * Identities: a ChatGPT login is `codex:<email>` (the key Weekly usage uses, so its
+ * "7-day now" column joins); an agy login is `agy:<email>`; a Codex home holding an
+ * API key is `api:<fingerprint>`, which is the SAME identity as the Claude gateway
+ * account holding that key, so a gateway key used by both harnesses is one cap with
+ * both sets of agents under it. Unidentifiable homes stay host:dir.
+ */
+async function addOtherProviders(byIdentity, hosts, agents, includeAgents) {
+  // Windows hosts have neither probe yet (no POSIX shell, no python on PATH).
+  const posix = hosts.filter((h) => h.os !== 'windows');
+  const unreachable = [];
+  const results = await Promise.all(posix.map(async (host) => {
+    const probeHost = host.ssh_target ? host : null;
+    const [codex, gemini] = await Promise.all([
+      codexAccounts(probeHost).catch(() => { unreachable.push(host.name); return null; }),
+      geminiAccountsWithUsage(probeHost).catch(() => []),
+    ]);
+    return { host, probeHost, codex, gemini };
+  }));
+  byIdentity.unreachable = unreachable;
+
+  const blank = (identity, init) => ({
+    identity, email: null, name: null, kind: null, label: null, detail: null,
+    signedInOn: [], fiveHour: null, sevenDay: null, budget: null, extraEnabled: false,
+    ok: false, reason: null, checkedAt: null, agents: [], ...init,
+    providers: [init.provider],
+  });
+  const attach = (plan, host, probeHost, account, provider) => {
+    if (!includeAgents) return;
+    for (const agent of agents) {
+      if (!agentUsesAccount(agent, probeHost, account, provider)) continue;
+      if (plan.agents.some((a) => a.id === agent.id)) continue;
+      plan.agents.push({ id: agent.id, name: agent.name, status: agent.status, host: host.name, provider });
+    }
+  };
+
+  for (const { host, probeHost, codex, gemini } of results) {
+    for (const acc of (codex && codex.accounts) || []) {
+      const identity = acc.kind === 'oauth' && acc.email ? `codex:${acc.email}`
+        : acc.kind === 'api' && acc.keyFingerprint ? `api:${acc.keyFingerprint}`
+          : `${host.name}:${dirKey(acc.dir)}`;
+      let plan = byIdentity.get(identity);
+      if (!plan) {
+        plan = blank(identity, {
+          provider: 'codex',
+          email: acc.email || null,
+          name: acc.email || (acc.kind === 'api' ? `${acc.dir.split('/').pop()} · API key` : `${host.name}:${acc.dir}`),
+          kind: acc.kind === 'oauth' ? (acc.plan || 'chatgpt') : acc.kind,
+          label: acc.isDefault ? 'Default' : acc.dir.split('/').pop(),
+          reason: acc.kind === 'api' ? 'API key — billed per token, no plan window' : acc.reason,
+        });
+        byIdentity.set(identity, plan);
+      }
+      if (!plan.providers.includes('codex')) plan.providers.push('codex');
+      plan.signedInOn.push({ host: host.name, dir: acc.dir, loggedIn: acc.kind !== 'none', provider: 'codex' });
+      // Several hosts may hold the same login: keep the newest reading.
+      const w = acc.windows || {};
+      if (acc.kind === 'oauth' && (w.fiveHour || w.sevenDay)
+          && (!plan.asOf || String(acc.asOf) > String(plan.asOf))) {
+        plan.ok = true;
+        plan.fiveHour = w.fiveHour || null;
+        plan.sevenDay = w.sevenDay || null;
+        plan.asOf = acc.asOf;
+        plan.checkedAt = acc.asOf;
+        plan.reason = null;
+        plan.limitReached = (acc.rateLimits && acc.rateLimits.limitReached) || null;
+        // The windows Codex has not reported (an edu plan has no 5-hour one) are
+        // absent, not zero.
+        plan.windowsReported = Object.keys(w);
+      } else if (!plan.ok && !plan.reason) {
+        plan.reason = acc.reason;
+      }
+      attach(plan, host, probeHost, { dir: acc.dir, isDefault: acc.isDefault }, 'codex');
+    }
+
+    for (const acc of gemini || []) {
+      const identity = acc.email ? `agy:${acc.email}` : `${host.name}:${dirKey(acc.dir)}`;
+      let plan = byIdentity.get(identity);
+      if (!plan) {
+        plan = blank(identity, {
+          provider: 'antigravity',
+          email: acc.email || null,
+          name: acc.email || `${host.name}:${acc.dir}`,
+          kind: acc.authMethod || 'google',
+          label: acc.label,
+        });
+        byIdentity.set(identity, plan);
+      }
+      plan.signedInOn.push({ host: host.name, dir: acc.dir, loggedIn: acc.loggedIn, provider: 'antigravity' });
+      const u = acc.usage || {};
+      if (u.ok && !plan.ok) {
+        plan.ok = true;
+        plan.groups = u.groups;
+        plan.fiveHour = u.fiveHour;
+        plan.sevenDay = u.sevenDay;
+        plan.checkedAt = u.checkedAt;
+        plan.reason = null;
+      } else if (!plan.ok) {
+        // Keep the most useful explanation: a host that has agy but an old one says
+        // more than a host where this login merely exists.
+        plan.reasons = plan.reasons || [];
+        if (u.reason) plan.reasons.push(`${host.name}: ${u.reason}`);
+        plan.reason = plan.reasons.join('; ');
+      }
+      attach(plan, host, probeHost, { dir: acc.dir, isDefault: acc.isDefault }, 'antigravity');
+    }
+  }
 }

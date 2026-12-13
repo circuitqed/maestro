@@ -89,7 +89,7 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
   // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         onClose();
       }
     };

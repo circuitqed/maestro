@@ -7,10 +7,16 @@ export default function useEscape(onClose, enabled = true) {
   ref.current = onClose;
   useEffect(() => {
     if (!enabled) return undefined;
+    // Capture phase, and marked handled: the open agent behind the dialog listens for
+    // Esc too (the board overlay and the phone's TerminalModal close on it), and one
+    // Esc closed both the dialog and the agent. They skip a defaultPrevented Esc.
     const onKey = (e) => {
-      if (e.key === 'Escape' && ref.current) ref.current();
+      if (e.key === 'Escape' && ref.current) {
+        e.preventDefault();
+        ref.current();
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [enabled]);
 }

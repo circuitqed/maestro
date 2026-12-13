@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import useEscape from '../hooks/useEscape';
+import ProviderIcon from './ProviderIcon';
 
 /**
  * Weekly usage across every account: what each login carried, week by week, and
@@ -179,13 +181,14 @@ export default function WeeklyUsage({ onClose }) {
   const cols = [...weeks].reverse();
   const accounts = data?.accounts || [];
 
-  return (
+  // Portalled to <body>, above every agent view (see PlanUsage).
+  return createPortal(
     <>
-      <div className="fixed inset-0 bg-black/60 z-40" onClick={onClose} />
-      <div className="fixed inset-0 z-50 flex items-start md:items-center justify-center p-0 md:p-6 pointer-events-none">
+      <div className="fixed inset-0 bg-black/60 z-[55]" onClick={onClose} />
+      <div className="fixed inset-0 z-[55] flex items-start md:items-center justify-center p-0 md:p-6 pointer-events-none">
         <div className="pointer-events-auto bg-gray-800 border border-gray-700 md:rounded-lg w-full max-w-6xl h-full md:h-auto md:max-h-[90dvh] flex flex-col">
           <div className="flex items-start justify-between gap-3 p-4 border-b border-gray-700">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-white font-medium">Weekly usage</h2>
               <p className="text-xs text-gray-400 mt-0.5">
                 Every account, week by week (Monday start, Pacific). Dollars are tokens × list price;
@@ -252,9 +255,10 @@ export default function WeeklyUsage({ onClose }) {
                               <td className="py-1.5 pr-2 min-w-[14rem]">
                                 <div className="flex items-center gap-2">
                                   <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ background: color(a.identity) }} />
-                                  <span className="text-gray-100 truncate max-w-[18rem]" title={a.identity}>{a.name}</span>
+                                  <ProviderIcon provider={a.provider} className="w-3.5 h-3.5" />
+                                  <span className="text-gray-100 truncate max-w-[16rem]" title={a.identity}>{a.name}</span>
                                   <span className="text-[10px] uppercase tracking-wide px-1 rounded bg-gray-700 text-gray-300 whitespace-nowrap flex-shrink-0">
-                                    {a.provider === 'codex' ? `codex ${a.kind || ''}` : a.kind}
+                                    {a.kind || a.provider}
                                   </span>
                                 </div>
                                 <div className="text-gray-500 pl-4">{a.hosts.join(', ')}</div>
@@ -302,6 +306,38 @@ export default function WeeklyUsage({ onClose }) {
                           </React.Fragment>
                         );
                       })}
+                      {/* Gemini logins: listed, never metered (agy writes no token counts).
+                          A dash per week would read as zero use; one spanning note does not. */}
+                      {(data.notMeteredAccounts || []).map((a) => {
+                        const p = plans[a.identity];
+                        const seven = p?.sevenDay?.utilization;
+                        return (
+                          <tr key={a.identity} className="border-t border-gray-700">
+                            <td className="py-1.5 pr-2 min-w-[14rem]">
+                              <div className="flex items-center gap-2">
+                                <span className="w-2.5 h-2.5 flex-shrink-0" />
+                                <ProviderIcon provider={a.provider} className="w-3.5 h-3.5" />
+                                <span className="text-gray-300 truncate max-w-[16rem]" title={a.identity}>{a.name}</span>
+                                <span className="text-[10px] uppercase tracking-wide px-1 rounded bg-gray-700 text-gray-300 whitespace-nowrap flex-shrink-0">gemini</span>
+                              </div>
+                              {/* Said here too: on a phone the week columns, and the note
+                                  spanning them, are scrolled out of view. */}
+                              <div className="text-gray-500 pl-4">{a.hosts.join(', ')} · <span className="italic">not metered</span></div>
+                            </td>
+                            <td className="text-right px-1 text-gray-300 whitespace-nowrap">
+                              {typeof seven === 'number' ? `${Math.round(seven)}%` : '—'}
+                            </td>
+                            <td colSpan={cols.length} className="px-1 text-gray-500 italic">
+                              {/* w-0 + min-w-full: wraps inside the width the week columns
+                                  already have, instead of widening the table (a long agent
+                                  list made it 3px wider than the Duo's screen). */}
+                              <div className="w-0 min-w-full">
+                                not metered: {a.reason}{a.agents.length ? ` · ${a.agents.join(', ')}` : ''}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                       <tr className="border-t-2 border-gray-600 text-gray-200">
                         <td className="py-1.5 pr-2">All accounts</td>
                         <td />
@@ -333,6 +369,7 @@ export default function WeeklyUsage({ onClose }) {
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
