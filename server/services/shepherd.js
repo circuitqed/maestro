@@ -61,6 +61,10 @@ function ensureTable() {
     dismissed_key TEXT,
     cost REAL DEFAULT 0
   )`);
+  // Evidence for "waiting on a job" (probeLive below); added 2026-12-13.
+  for (const col of ['live TEXT', 'live_at TEXT']) {
+    try { getDb().exec(`ALTER TABLE shepherd ADD COLUMN ${col}`); } catch { /* already there */ }
+  }
 }
 
 function gatewayKey() {
@@ -205,6 +209,15 @@ function clearFlag(agentId) {
 }
 
 async function considerAgent(agent, waiting) {
+  await reviewIfDue(agent, waiting);
+  // Every tick, not only after a new turn: the evidence is what goes stale.
+  if (agent.status !== 'stopped' && agent.host_status !== 'offline') {
+    const host = agent.host_id ? getHost(agent.host_id) : null;
+    await refreshLive(agent, host).catch((err) => console.error(`shepherd: live probe ${agent.name}:`, err.message));
+  }
+}
+
+async function reviewIfDue(agent, waiting) {
   const c = agent.config || {};
   if ((c.provider || 'claude') !== 'claude' || c.shepherd === false) return;
   if (agent.status === 'stopped' || agent.host_status === 'offline') return;
@@ -226,6 +239,7 @@ export async function tick() {
   if (running || getSetting('shepherd') === 'off') return;
   running = true;
   try {
+    ensureTable();
     const waiting = getAllWaiting();
     const queue = getAgents().slice();
     const work = async () => {
@@ -240,11 +254,101 @@ export async function tick() {
   }
 }
 
+// --- Is a "waiting" agent actually waiting on anything? -----------------------------
+// The review's waiting_on_job is the model's reading of the agent's last real turn
+// ("the gate is running, I'll check back"). It stuck for days: keep-alive pings are
+// skipped by the review, and an agent answering each ping by re-checking a job that
+// reports "nothing new" looks busy forever. em-sim-main sat in "Waiting on a job" from
+// 12-08 to 12-13 with nothing running (Dave, 2026-12-13). So the column needs evidence,
+// re-probed every tick:
+//   - a Bash-tool process still running under the agent's pane (background jobs,
+//     Monitor, `sleep N; ssh sherlock …` timers): Claude runs every Bash call as
+//     `bash -c source …/shell-snapshots/snapshot-… && eval '<cmd>'`, so that marker
+//     separates them from MCP servers and the harness itself;
+//   - a background subagent whose transcript was written in the last 10 minutes;
+//   - for waiting_on_other_agent, also an open maestro-task it submitted.
+// `ps -axo` rather than /proc so the mac mini works too; python 3.6, no f-strings.
+const LIVE_PY = `
+import sys,subprocess,os,time,glob,json
+pane=sys.argv[1] if len(sys.argv)>1 else ''
+f=sys.argv[2] if len(sys.argv)>2 else ''
+jobs=[]
+if pane.isdigit():
+    out=subprocess.check_output(['ps','-axo','pid=,ppid=,command=']).decode('utf8','replace')
+    kids={};args={}
+    for line in out.splitlines():
+        p=line.split(None,2)
+        if len(p)<2 or not p[0].isdigit() or not p[1].isdigit(): continue
+        args[int(p[0])]=p[2] if len(p)>2 else ''
+        kids.setdefault(int(p[1]),[]).append(int(p[0]))
+    stack=[int(pane)]
+    while stack:
+        q=stack.pop()
+        for c in kids.get(q,[]):
+            a=args.get(c,'')
+            if 'shell-snapshots/snapshot-' in a:
+                i=a.find("eval '")
+                cmd=a[i+6:] if i>=0 else a
+                j=cmd.find("' \\\\< /dev/null")
+                if j>=0: cmd=cmd[:j]
+                q=chr(39)+chr(34)+chr(39)+chr(34)+chr(39)
+                cmd=cmd.replace(q,chr(39))
+                jobs.append(' '.join(cmd.split())[:160])
+                continue
+            stack.append(c)
+sub=None
+if f.endswith('.jsonl'):
+    ms=[os.path.getmtime(x) for x in glob.glob(f[:-6]+'/subagents/*.jsonl')]
+    if ms: sub=int(time.time()-max(ms))
+print(json.dumps({'jobs':jobs,'subagentAgo':sub}))
+`;
+const WAITING = new Set(['waiting_on_job', 'waiting_on_other_agent']);
+const LIVE_FRESH_MS = 20 * 60 * 1000;
+const SUBAGENT_ACTIVE_S = 600;
+
+async function probeLive(agent, host) {
+  if ((host && host.os === 'windows') || !agent.screen_session) return null;
+  const file = await resolveTranscriptFile(agent, host).catch(() => null);
+  const { stdout } = await execOnHost(host,
+    `pane=$(tmux list-panes -t ${shellQuote(`=${agent.screen_session}:`)} -F '#{pane_pid}' 2>/dev/null | head -1); ` +
+    `python3 -c ${shellQuote(LIVE_PY)} "$pane" ${shellQuote(file || '')}`, { timeout: 15000 });
+  return JSON.parse(String(stdout).trim().split('\n').pop());
+}
+
+async function refreshLive(agent, host) {
+  const r = row(agent.id);
+  if (!r || !WAITING.has(r.status)) return;
+  const live = await probeLive(agent, host);
+  if (!live) return;
+  const json = JSON.stringify(live);
+  getDb().prepare('UPDATE shepherd SET live = ?, live_at = ? WHERE agent_id = ?').run(json, new Date().toISOString(), agent.id);
+  if (json !== r.live) emit(agent.id);
+}
+
+function openOutbox() {
+  try {
+    return new Set(getDb().prepare(`SELECT DISTINCT requester_agent_id AS id FROM agent_tasks
+      WHERE state IN ('queued','delivered','acknowledged')`).all().map((x) => x.id));
+  } catch { return new Set(); }
+}
+
+/** true / false for a waiting_* review, null for any other status. */
+function waitingVerified(r, outbox) {
+  if (!WAITING.has(r.status)) return null;
+  if (r.status === 'waiting_on_other_agent' && outbox.has(r.agent_id)) return true;
+  if (!r.live || !r.live_at || Date.now() - Date.parse(r.live_at) > LIVE_FRESH_MS) return false;
+  let live; try { live = JSON.parse(r.live); } catch { return false; }
+  return (live.jobs && live.jobs.length > 0) || (live.subagentAgo != null && live.subagentAgo < SUBAGENT_ACTIVE_S);
+}
+
 /** agentId -> review row, for every agent reviewed. */
 export function allReviews() {
   ensureTable();
   const out = {};
-  for (const r of getDb().prepare('SELECT * FROM shepherd').all()) out[r.agent_id] = r;
+  const outbox = openOutbox();
+  for (const r of getDb().prepare('SELECT * FROM shepherd').all()) {
+    out[r.agent_id] = { ...r, waiting_verified: waitingVerified(r, outbox) };
+  }
   return out;
 }
 

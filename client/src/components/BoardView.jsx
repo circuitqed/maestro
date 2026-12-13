@@ -171,6 +171,14 @@ function Card({ agent, column, now, stats }) {
           {now.ts && <span className="text-gray-500"> · {String(sinceLabel(now.ts) || '')}</span>}
         </p>
       )}
+      {column === 'waiting' && liveJob(review) && (
+        <p className="text-xs leading-snug text-violet-200 line-clamp-2" title={liveJob(review)}>
+          <span className="text-violet-400/80">Running </span>{liveJob(review)}
+        </p>
+      )}
+      {column !== 'waiting' && review && review.waiting_verified === false && (
+        <p className="text-[11px] text-gray-500">Said it was waiting, but nothing of its own is running</p>
+      )}
       {review && review.summary && (
         <p className={`text-xs leading-snug ${column === 'working' ? 'line-clamp-2' : 'line-clamp-3'} ${stale ? 'text-gray-500' : 'text-gray-300'}`} title={review.summary}>
           {stale && <span className="text-gray-600">Earlier: </span>}
@@ -252,6 +260,17 @@ function CardStats({ stats }) {
  * @param liveStatus  realtime busy/idle, else DB status
  * @param waitingSince  ms timestamp the agent started needing Dave
  */
+// The first job the shepherd's probe found running under a waiting agent.
+function liveJob(review) {
+  if (!review || !review.live) return '';
+  try {
+    const l = JSON.parse(review.live);
+    if (l.jobs && l.jobs.length) return l.jobs[0] + (l.jobs.length > 1 ? ` (+${l.jobs.length - 1} more)` : '');
+    if (l.subagentAgo != null) return 'a background subagent';
+  } catch { /* ignore */ }
+  return '';
+}
+
 function BoardView({ agents, bucket, liveStatus, waitingSince }) {
   const { shepherd } = useApp();
   const [showQuiet, setShowQuiet] = useState(false);
@@ -270,7 +289,10 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
     if (b === 'waiting') cols.needs.push(a);
     else if (b === 'stopped' || b === 'unresponsive') off.push(a);
     else if (s === 'busy' || s === 'running') cols.working.push(a);
-    else if (st === 'waiting_on_job' || st === 'waiting_on_other_agent') cols.waiting.push(a);
+    // The review's word alone is not enough: the server checks that something of the
+    // agent's own is still running (shepherd.js waitingVerified). An agent that only
+    // re-checks a stale job on each keep-alive ping is not waiting, it is done.
+    else if ((st === 'waiting_on_job' || st === 'waiting_on_other_agent') && shepherd[a.id].waiting_verified) cols.waiting.push(a);
     else if (now - lastAct(a) < DAY_MS) cols.finished.push(a);
     else quiet.push(a);
   }

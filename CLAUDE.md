@@ -671,6 +671,21 @@ numbered option (`❯ 1. Yes`). The looser test is right for refusing a delivery
 a reply ending in a numbered list above a normal composer matched it -- cryostat and
 bose-linc both showed as waiting on the first deploy.
 
+### Board "Waiting on a job or agent" needs evidence (2026-12-13)
+
+The shepherd (`services/shepherd.js`) labels an idle agent `waiting_on_job` from a model
+read of its last real turn, and keep-alive turns are never re-reviewed, so the label stuck:
+em-sim-main sat in that column for five days, answering each keep-alive ping by re-checking
+a gate that said "nothing new". Now every tick probes each waiting agent's host
+(`probeLive`): a Bash-tool process still running under its pane (Claude runs each Bash call
+as `bash -c source …/shell-snapshots/snapshot-… && eval '<cmd>'`, which separates jobs,
+Monitor and `sleep N; ssh sherlock` timers from MCP servers), or a subagent transcript
+written in the last 10 min; `waiting_on_other_agent` also counts an open maestro-task it
+submitted. `GET /api/shepherd` returns `waiting_verified`; only `true` goes in the column,
+with the job shown. Others fall to Finished/quiet with "Said it was waiting, but nothing of
+its own is running". A job on a remote scheduler that the agent only checks on pings has no
+local evidence: that is the point.
+
 ### Idea box: one sentence -> a set-up, running agent
 
 `services/spawn.js`, `routes/spawn.js` (admin), `IdeaBox.jsx` at the top of the
