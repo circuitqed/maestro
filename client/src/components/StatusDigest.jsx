@@ -6,7 +6,9 @@ import ReactMarkdown from 'react-markdown';
  * model into who needs Dave and what moved (POST /api/shepherd/digest). On demand,
  * not on a timer: a digest nobody reads is money for nothing.
  */
-export default function StatusDigest() {
+// `hidden`: phones keep it behind an icon on the tab row. It stays mounted while hidden,
+// so a digest already fetched is still there when the icon is tapped again.
+export default function StatusDigest({ hidden = false, onClose }) {
   const [open, setOpen] = useState(false);
   const [digest, setDigest] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -26,6 +28,7 @@ export default function StatusDigest() {
     }
   };
 
+  if (hidden) return null;
   return (
     <div className="bg-gray-800 rounded-lg px-3 py-2 mb-3 border border-gray-700 text-sm">
       <div className="flex items-center gap-2">
@@ -40,6 +43,10 @@ export default function StatusDigest() {
         >
           {busy ? 'Summarizing…' : digest ? 'Refresh' : 'Summarize'}
         </button>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close" title="Close"
+            className="flex-shrink-0 w-9 h-9 -my-1.5 -mr-2 rounded text-gray-400 hover:text-gray-100 hover:bg-gray-700">×</button>
+        )}
       </div>
       {open && (error || digest) && (
         <div className="mt-2 border-t border-gray-700 pt-2">

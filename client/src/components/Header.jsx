@@ -30,7 +30,7 @@ function Header() {
 
   return (
     <>
-      <header className="bg-gray-800 border-b border-gray-700 px-4 py-3 flex items-center justify-between">
+      <header className="bg-gray-800 border-b border-gray-700 pl-4 pr-2 md:px-4 py-1 md:py-3 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <h1 className="text-xl font-bold text-white">Maestro</h1>
           <div className="hidden sm:flex items-center gap-4 text-sm text-gray-400">
@@ -53,14 +53,14 @@ function Header() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-0.5 md:gap-2">
           {/* Sound toggle */}
           <button
             onClick={() => {
               toggleSound();
               requestPermission();
             }}
-            className={`p-2 rounded transition-colors ${
+            className={`p-2.5 md:p-2 rounded transition-colors ${
               soundEnabled
                 ? 'text-green-400 hover:text-green-300 hover:bg-gray-700'
                 : 'text-gray-500 hover:text-gray-400 hover:bg-gray-700'
@@ -82,13 +82,28 @@ function Header() {
             )}
           </button>
 
+          {/* Phones: "What's been happening" (StatusDigest) opens from here; on desktop it
+              is its own row on the dashboard. Dashboard.jsx listens for the event. */}
+          {user?.role === 'admin' && (
+            <button
+              onClick={() => window.dispatchEvent(new Event('maestro:digest'))}
+              title="What's been happening"
+              aria-label="What's been happening"
+              className="md:hidden p-3 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h10M4 18h7" />
+              </svg>
+            </button>
+          )}
+
           {/* Quick ask (⌘J): one line to the orchestrator agent. The button is the way in on a phone. */}
           {user?.role === 'admin' && (
             <button
               onClick={() => window.dispatchEvent(new Event('maestro:quickask'))}
               title="Ask Maestro (⌘J)"
               aria-label="Ask Maestro"
-              className="p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors"
+              className="p-3 md:p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -101,7 +116,7 @@ function Header() {
           <div className="relative">
             <button
               onClick={() => setShowMenu(!showMenu)}
-              className="flex items-center gap-2 p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors"
+              className="flex items-center gap-2 px-3 py-2.5 md:p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}

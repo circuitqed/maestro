@@ -106,10 +106,11 @@ export default function IdeaBox() {
   const host = card && hosts.find((h) => h.id === Number(card.hostId));
 
   return (
-    <div className="bg-gray-800 rounded-lg p-2 mb-3 border border-gray-700">
-      {/* Phones: the field takes the whole first row, mic and Draft go underneath. On
-          md+ it is one row: mic, field, Draft. */}
-      <div className="flex flex-wrap md:flex-nowrap items-end gap-2">
+    <div className="bg-gray-800 rounded-lg p-1.5 md:p-2 mb-3 border border-gray-700">
+      {/* One row everywhere: mic, field, Draft. On phones the field used to take a row of
+          its own with mic and Draft under it (100px); it grows as you type, so one row
+          loses nothing. 16px text on phones so iOS does not zoom into it on focus. */}
+      <div className="flex items-end gap-1.5 md:gap-2">
         <VoiceButton value={idea} onChange={setIdea} inputRef={inputRef} disabled={phase !== 'idle'} />
         <textarea
           ref={inputRef}
@@ -117,14 +118,15 @@ export default function IdeaBox() {
           value={idea}
           onChange={(e) => setIdea(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); makeDraft(); } }}
-          placeholder={isMobile ? 'New agent: what should it do?' : 'New agent: describe what it should do…'}
-          className="order-first basis-full md:order-none md:basis-auto flex-1 min-w-0 min-h-[38px] max-h-32 resize-none rounded bg-gray-900 border border-gray-600 px-3 py-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
+          placeholder={isMobile ? 'Idea for a new agent…' : 'New agent: describe what it should do…'}
+          aria-label="New agent: describe what it should do"
+          className="flex-1 min-w-0 min-h-[40px] md:min-h-[38px] max-h-32 resize-none rounded bg-gray-900 border border-gray-600 px-2.5 md:px-3 py-2 text-base md:text-sm leading-snug md:leading-5 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
         />
         <button
           type="button"
           onClick={makeDraft}
           disabled={!idea.trim() || phase !== 'idle'}
-          className="ml-auto md:ml-0 flex-shrink-0 px-4 md:px-3 py-2 text-sm font-medium rounded bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40"
+          className="flex-shrink-0 h-10 md:h-auto px-3 md:py-2 text-sm font-medium rounded bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40"
         >
           {phase === 'drafting' ? 'Drafting…' : 'Draft'}
         </button>

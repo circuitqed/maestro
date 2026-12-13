@@ -293,6 +293,7 @@ panel/modal header switches live. The tmux TUI stays the single source of truth:
 - **Desktop (>= 768px):** Full-height resizable side panel using react-resizable-panels
 - **Mobile (< 768px):** Full-screen modal overlay with visual viewport tracking (keyboard-aware)
 - **"Compact" is one definition** (`COMPACT_QUERY` / `useCompactLayout()` in `hooks/useMediaQuery.js`): under 768px, OR a touch screen under 1024px (an unfolded iPhone Duo ~890x626, a portrait tablet), which gets the phone layout. Tailwind's `md` screen is its exact complement (`tailwind.config.js`), so never test `min-width: 768px` directly. Heights use `dvh` (iOS `vh` ignores the toolbars). The chat's unsent draft is kept per agent across the remount a fold/unfold causes. (2026-12-13)
+- **Phone dashboard (2026-12-13 design pass):** on compact the first agent row starts at y≈273 (was 825 at 390x844, off screen folded). One tab row with search icon + `+`; secret and sign-in requests are 48px rows that expand on tap; Idea box is one row; "What's been happening" sits behind a header icon (`maestro:digest` event); agent rows 48px with 44px action buttons. Desktop unchanged. Measure with the before/after numbers, not by eye, when adding anything above the agent list.
 - **Text selection:** "Select" button (both desktop header and mobile toolbar) opens buffer as native selectable text overlay
 - **CanvasAddon:** Must be disposed separately (try-catch) before terminal.dispose() to avoid crash
 

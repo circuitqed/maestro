@@ -128,7 +128,7 @@ function AgentRow({ agent, showProject = false }) {
   );
 
   return (
-    <div className="flex items-center gap-2 md:gap-3 py-1.5 md:py-2 pl-3 pr-1 md:px-3 bg-gray-700/50 rounded-lg group">
+    <div className="flex items-center gap-2 md:gap-3 py-0.5 md:py-2 pl-3 pr-0.5 md:px-3 bg-gray-700/50 rounded-lg group">
       {/* Status indicator */}
       <span
         className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${STATUS_COLORS[st.state] || 'bg-gray-500'} ${
@@ -178,7 +178,7 @@ function AgentRow({ agent, showProject = false }) {
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); dismissShepherdFlag(agent.id); }}
-              className="flex-shrink-0 px-1 rounded text-gray-500 hover:text-gray-200 hover:bg-gray-700"
+              className="flex-shrink-0 w-10 h-10 -my-3 -mr-1 flex items-center justify-center md:w-auto md:h-auto md:my-0 md:mr-0 md:block md:px-1 rounded text-gray-500 hover:text-gray-200 hover:bg-gray-700"
               title="Dismiss: not needed. It comes back only if the agent stops somewhere new."
               aria-label="Dismiss flag"
             >×</button>
@@ -221,7 +221,7 @@ function AgentRow({ agent, showProject = false }) {
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-0.5 md:gap-2">
+      <div className="flex items-center md:gap-2">
           {Star}
         {/* Start only. Stop lives in the ⋯ menu: it used to be the same button in
             the same place, directly beside the chat and terminal icons, so the
@@ -232,7 +232,7 @@ function AgentRow({ agent, showProject = false }) {
           <button
             onClick={handleStart}
             disabled={loading || !agent.screen_session}
-            className="min-h-[40px] md:min-h-0 px-3 py-1 mr-1 md:mr-0 text-xs font-medium rounded transition-colors disabled:opacity-50
+            className="min-h-[44px] md:min-h-0 px-3 py-1 mr-1 md:mr-0 text-xs font-medium rounded transition-colors disabled:opacity-50
                        bg-green-600/20 text-green-400 hover:bg-green-600/30"
           >
             {loading ? '...' : 'Start'}
@@ -243,7 +243,7 @@ function AgentRow({ agent, showProject = false }) {
         {agent.screen_session && hasChatView(provider) && (
           <button
             onClick={handleOpenChat}
-            className="p-3 md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
+            className="w-11 h-11 md:w-auto md:h-auto flex items-center justify-center md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
             title="Open chat view"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -257,7 +257,7 @@ function AgentRow({ agent, showProject = false }) {
         {agent.screen_session && (
           <button
             onClick={handleOpenTerminal}
-            className="p-3 md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
+            className="w-11 h-11 md:w-auto md:h-auto flex items-center justify-center md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
             title="Open terminal"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -272,7 +272,7 @@ function AgentRow({ agent, showProject = false }) {
           <button
             onClick={() => setShowMenu(!showMenu)}
             title={isRunning ? 'More — stop, delete' : 'More — delete'}
-            className="p-3 md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
+            className="w-11 h-11 md:w-auto md:h-auto flex items-center justify-center md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
           >
             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
               <circle cx="12" cy="6" r="1.5" />

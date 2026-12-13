@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useCompactLayout } from '../hooks/useMediaQuery';
 
 /**
  * Secret submitter (services/secrets.js). The value goes from this password box to a
@@ -34,36 +35,70 @@ function SecretInput({ value, onChange, multiline, autoFocus, onMultiline }) {
         autoComplete="new-password" data-1p-ignore data-lpignore="true" className={cls} placeholder="Paste here" />;
 }
 
+const KeyIcon = ({ className }) => (
+  <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+      d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+  </svg>
+);
+
 function RequestCard({ req, onDone }) {
   const [value, setValue] = useState('');
   const [multi, setMulti] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  // Phones: one row (who wants what) until tapped; the full card was 352px and pushed
+  // every agent off the first screen. The typed value lives here, so it survives a
+  // collapse; the row never shows it.
+  const compact = useCompactLayout();
+  const [open, setOpen] = useState(false);
   const store = async () => {
     setBusy(true); setErr(null);
     try { await call(`/${req.id}/store`, { value }); setValue(''); onDone(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const cancel = async () => { setBusy(true); try { await call(`/${req.id}/cancel`, {}); onDone(); } finally { setBusy(false); } };
+  if (compact && !open) {
+    return (
+      <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-700/60 bg-gray-900 pl-3 pr-1 min-h-[48px]">
+        <KeyIcon className="w-4 h-4 flex-shrink-0 text-amber-300" />
+        <button type="button" onClick={() => setOpen(true)} aria-expanded="false"
+          className="flex-1 min-w-0 self-stretch text-left text-sm truncate">
+          <span className="text-gray-100">{req.agent_name || 'an agent'}</span>
+          <span className="text-gray-400"> wants </span>
+          <span className="text-amber-200">{req.name}</span>
+        </button>
+        {value && <span className="flex-shrink-0 text-[11px] text-gray-500">typed</span>}
+        <button type="button" onClick={() => setOpen(true)}
+          className="flex-shrink-0 h-10 px-3 text-xs font-medium rounded-md bg-primary-600 hover:bg-primary-500 text-white">Enter secret</button>
+      </div>
+    );
+  }
   return (
-    <div className="mb-4 rounded-lg border border-amber-700/60 bg-gray-900 p-4 space-y-2">
+    <div className="mb-3 md:mb-4 rounded-lg border border-amber-700/60 bg-gray-900 p-3 md:p-4 space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
         <span className="text-amber-300 font-medium">Secret requested</span>
         <span className="text-gray-100">{req.agent_name || 'an agent'}</span>
         <span className="text-gray-400">wants <span className="text-gray-100">{req.name}</span></span>
+        {compact && (
+          <button type="button" onClick={() => setOpen(false)} aria-expanded="true" aria-label="Collapse" title="Collapse"
+            className="ml-auto -my-2 -mr-1 w-10 h-10 flex items-center justify-center self-center rounded text-gray-400 hover:text-gray-100">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" /></svg>
+          </button>
+        )}
       </div>
       {req.about && <p className="text-xs text-gray-300 whitespace-pre-line">{req.about}</p>}
       <p className="text-xs text-gray-500">
         Will be written to <code className="text-gray-300">{req.file_path}</code> on {req.host_name || 'oracle'} (readable only by that user)
         {req.replace_ok ? ', replacing what is there' : ''}. It never goes into the agent's chat.
       </p>
-      <SecretInput value={value} onChange={setValue} multiline={multi} onMultiline={() => setMulti(true)} />
+      <SecretInput value={value} onChange={setValue} multiline={multi} onMultiline={() => setMulti(true)} autoFocus={compact} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy || !value} onClick={store}
-          className="px-3 py-1.5 text-xs rounded-md bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-40">Store</button>
-        <button type="button" onClick={() => setMulti((m) => !m)} className="text-xs text-gray-400 hover:text-gray-200">
+          className="px-3 py-1.5 min-h-[40px] md:min-h-0 text-xs rounded-md bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-40">Store</button>
+        <button type="button" onClick={() => setMulti((m) => !m)} className="min-h-[40px] md:min-h-0 text-xs text-gray-400 hover:text-gray-200">
           {multi ? 'Single line' : 'Several lines (key file, .env)'}
         </button>
-        <button type="button" disabled={busy} onClick={cancel} className="ml-auto text-xs text-gray-500 hover:text-gray-300">Decline</button>
+        <button type="button" disabled={busy} onClick={cancel} className="ml-auto min-h-[40px] md:min-h-0 px-1 text-xs text-gray-500 hover:text-gray-300">Decline</button>
       </div>
       {err && <p className="text-xs text-red-400">{err}</p>}
     </div>

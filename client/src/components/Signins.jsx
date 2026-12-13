@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { hasChatView } from '../lib/providerCaps';
+import { useCompactLayout } from '../hooks/useMediaQuery';
 
 /**
  * Sign-in requests (services/signins.js): an agent needs Dave to finish a login in a
@@ -49,6 +50,9 @@ function SigninCard({ req, onDone }) {
   const [err, setErr] = useState(null);
   const [copied, setCopied] = useState(false);
   const agent = (agents || []).find((a) => a.id === req.agent_id);
+  // Phones: one row until tapped (who, what, and the sign-in page as the one action).
+  const compact = useCompactLayout();
+  const [expanded, setExpanded] = useState(false);
 
   const close = async (action) => {
     setBusy(true); setErr(null);
@@ -64,7 +68,29 @@ function SigninCard({ req, onDone }) {
     openAgentView(agent, hasChatView(provider) ? 'chat' : 'terminal');
   };
 
-  const btn = 'px-2.5 py-1 text-xs rounded-md';
+  const btn = 'px-2.5 py-1 min-h-[40px] md:min-h-0 text-xs rounded-md inline-flex items-center';
+  if (compact && !expanded) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border border-amber-700/60 bg-gray-900 pl-3 pr-1 min-h-[48px]">
+        <svg className="w-4 h-4 flex-shrink-0 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+        </svg>
+        <button type="button" onClick={() => setExpanded(true)} aria-expanded="false"
+          className="flex-1 min-w-0 self-stretch text-left text-sm truncate">
+          <span className="text-gray-100">{req.agent_name || 'an agent'}</span>
+          <span className="text-gray-400"> sign-in: {req.what}</span>
+        </button>
+        <span className="flex-shrink-0 text-[11px] text-amber-400/80">{since(req.created_at)}</span>
+        {req.url ? (
+          <a href={req.url} target="_blank" rel="noopener noreferrer"
+            className="flex-shrink-0 h-10 px-3 inline-flex items-center text-xs font-medium rounded-md bg-primary-600 hover:bg-primary-500 text-white">Open</a>
+        ) : (
+          <button type="button" onClick={() => setExpanded(true)}
+            className="flex-shrink-0 h-10 px-3 text-xs font-medium rounded-md bg-gray-700 hover:bg-gray-600 text-gray-100">{req.code ? 'Code' : 'Show'}</button>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="rounded-lg border border-amber-700/60 bg-gray-900 p-3 space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
@@ -72,6 +98,12 @@ function SigninCard({ req, onDone }) {
         <span className="text-gray-100">{req.agent_name || 'an agent'}</span>
         <span className="text-gray-500 text-xs">on {req.host_name || 'oracle'}</span>
         <span className="ml-auto text-xs text-amber-400/80">waiting {since(req.created_at)}</span>
+        {compact && (
+          <button type="button" onClick={() => setExpanded(false)} aria-expanded="true" aria-label="Collapse" title="Collapse"
+            className="-my-2 -mr-1 w-10 h-10 flex items-center justify-center self-center rounded text-gray-400 hover:text-gray-100">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" /></svg>
+          </button>
+        )}
       </div>
       <p className="text-sm text-gray-200 break-words">{req.what}</p>
       {req.note && <p className="text-xs text-gray-400 whitespace-pre-line break-words">{req.note}</p>}
@@ -105,7 +137,7 @@ function SigninCard({ req, onDone }) {
 export function SigninCards({ pending, onDone }) {
   if (!pending || !pending.length) return null;
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5 md:space-y-2">
       {pending.map((r) => <SigninCard key={r.id} req={r} onDone={onDone} />)}
     </div>
   );

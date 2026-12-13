@@ -14,6 +14,7 @@ import AddAgentForm from './AddAgentForm';
 import SwarmRow from './SwarmRow';
 import SwarmApprovalCard from './SwarmApprovalCard';
 import AuthorizationRequestCard from './AuthorizationRequestCard';
+import { useCompactLayout } from '../hooks/useMediaQuery';
 
 // Collapsible section component
 function Section({ title, count, defaultCollapsed = false, children, variant = 'default' }) {
@@ -30,11 +31,11 @@ function Section({ title, count, defaultCollapsed = false, children, variant = '
   };
 
   return (
-    <div className="mb-6">
+    <div className="mb-4 md:mb-6">
       <button
         onClick={() => setCollapsed(!collapsed)}
         aria-expanded={!collapsed}
-        className="flex items-center gap-2 mb-1.5 md:mb-3 py-2.5 pr-4 -my-1 md:py-0 md:pr-0 md:my-0 group"
+        className="flex items-center gap-2 mb-1 md:mb-3 py-2 pr-4 -my-1.5 md:py-0 md:pr-0 md:my-0 group"
       >
         <svg
           className={`w-4 h-4 text-gray-500 transition-transform ${collapsed ? '' : 'rotate-90'}`}
@@ -64,11 +65,25 @@ function Dashboard() {
   // to scan; a query replaces them with one ranked list. "/" focuses it, Esc clears.
   const [query, setQuery] = useState('');
   const searchRef = React.useRef(null);
+  // Phones show search as an icon; the field opens on demand (and stays while it has text).
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [digestOpen, setDigestOpen] = useState(false);
+  const compact = useCompactLayout();
+  useEffect(() => {
+    if (searchOpen && searchRef.current) searchRef.current.focus();
+  }, [searchOpen]);
+  // The digest's phone toggle is in the header bar (Header.jsx), which has room; the tab
+  // row does not, at 377px, with five tabs, search and add.
+  useEffect(() => {
+    const toggle = () => setDigestOpen((o) => !o);
+    window.addEventListener('maestro:digest', toggle);
+    return () => window.removeEventListener('maestro:digest', toggle);
+  }, []);
   useEffect(() => {
     const onKey = (e) => {
       const t = e.target;
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-      if (e.key === '/' && !typing) { e.preventDefault(); searchRef.current && searchRef.current.focus(); }
+      if (e.key === '/' && !typing) { e.preventDefault(); setSearchOpen(true); searchRef.current && searchRef.current.focus(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -283,66 +298,67 @@ function Dashboard() {
     : [];
 
   return (
-    <div className="flex-1 overflow-auto p-4 md:p-6">
-      {/* Header with view toggle. Wraps on phones: the search drops to its own row. */}
-      <div className="flex flex-wrap items-center justify-between gap-y-3 mb-6">
-        <div className="flex items-center gap-1 bg-gray-800 rounded-lg p-1">
-          <button
-            onClick={() => setView('projects')}
-            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-              view === 'projects'
-                ? 'bg-primary-600 text-white'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Projects
-          </button>
-          <button
-            onClick={() => setView('agents')}
-            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-              view === 'agents'
-                ? 'bg-primary-600 text-white'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Agents
-          </button>
-          <button
-            onClick={() => setView('board')}
-            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-              view === 'board'
-                ? 'bg-primary-600 text-white'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Board
-          </button>
-          <button
-            onClick={() => setView('hosts')}
-            className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-              view === 'hosts'
-                ? 'bg-primary-600 text-white'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Hosts
-          </button>
-          {user?.role === 'admin' && (
+    <div className="flex-1 overflow-auto p-3 md:p-6">
+      {/* Header with view toggle. On phones it is ONE row: the tabs, then icons for
+          search and add (the field opens under the tabs when asked for). It was two
+          rows plus padding, 142px, which with the cards below pushed the first agent off
+          the first screen. Desktop keeps the labelled field and button. */}
+      <div className="flex flex-wrap items-center justify-between gap-y-2 md:gap-y-3 mb-3 md:mb-6">
+        <div className="flex items-center md:gap-1 bg-gray-800 rounded-lg p-0.5 md:p-1 min-w-0">
+          {[
+            ['projects', 'Projects'], ['agents', 'Agents'], ['board', 'Board'], ['hosts', 'Hosts'],
+            ...(user?.role === 'admin' ? [['email', 'Email']] : []),
+          ].map(([v, label]) => (
             <button
-              onClick={() => setView('email')}
-              className={`px-2.5 md:px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-                view === 'email'
+              key={v}
+              onClick={() => setView(v)}
+              aria-pressed={view === v}
+              className={`px-1.5 min-[400px]:px-2 md:px-4 h-10 md:h-auto md:py-2 text-xs min-[420px]:text-[13px] md:text-sm font-medium rounded-md transition-colors ${
+                view === v
                   ? 'bg-primary-600 text-white'
                   : 'text-gray-400 hover:text-white'
               }`}
             >
-              Email
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Phones: search and add as icons on the tab row. */}
+        <div className="md:hidden ml-auto flex items-center">
+          {view !== 'hosts' && view !== 'email' && (
+            <button
+              type="button"
+              onClick={() => { if (searchOpen && !query) setSearchOpen(false); else setSearchOpen(true); }}
+              aria-expanded={searchOpen || !!query}
+              aria-label="Search agents and projects"
+              title="Search"
+              className={`w-10 h-10 flex items-center justify-center rounded-md transition-colors ${searchOpen || query ? 'text-white bg-gray-700' : 'text-gray-400 hover:text-white'}`}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+              </svg>
+            </button>
+          )}
+          {(view === 'projects' || view === 'agents') && (
+            <button
+              type="button"
+              onClick={() => (view === 'projects' ? setShowAddProject(!showAddProject) : setShowAddAgent(!showAddAgent))}
+              aria-label={view === 'projects' ? 'Add Project' : 'Add Agent'}
+              title={view === 'projects' ? 'Add Project' : 'Add Agent'}
+              className="ml-0.5 w-10 h-10 flex items-center justify-center rounded-md bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 5v14M5 12h14" />
+              </svg>
             </button>
           )}
         </div>
 
         {view !== 'hosts' && view !== 'email' && (
-          <div className="relative order-last basis-full md:order-none md:basis-auto md:flex-1 min-w-0 md:max-w-md md:mx-3">
+          <div className={`relative order-last basis-full sm:order-none sm:basis-auto sm:flex-1 sm:mx-2 md:mx-3 min-w-0 md:max-w-md ${
+            searchOpen || query ? '' : 'hidden md:block'
+          }`}>
             <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
             </svg>
@@ -351,7 +367,8 @@ function Dashboard() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur(); } }}
+              onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setSearchOpen(false); e.currentTarget.blur(); } }}
+              onBlur={() => { if (!query) setSearchOpen(false); }}
               placeholder="Search agents and projects  ( / )"
               aria-label="Search agents and projects"
               autoCapitalize="none"
@@ -364,6 +381,7 @@ function Dashboard() {
               // barely shows it and desktop draws it in a colour that ignores the theme.
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => { setQuery(''); searchRef.current && searchRef.current.focus(); }}
                 aria-label="Clear search"
                 title="Clear search (Esc)"
@@ -380,7 +398,7 @@ function Dashboard() {
         {view === 'projects' && (
           <button
             onClick={() => setShowAddProject(!showAddProject)}
-            className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-sm
+            className="hidden md:block px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-sm
                        font-medium rounded transition-colors"
           >
             + Add Project
@@ -389,7 +407,7 @@ function Dashboard() {
         {view === 'agents' && (
           <button
             onClick={() => setShowAddAgent(!showAddAgent)}
-            className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-sm
+            className="hidden md:block px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-sm
                        font-medium rounded transition-colors"
           >
             + Add Agent
@@ -462,7 +480,8 @@ function Dashboard() {
       {/* New agent from one sentence (services/spawn.js). Admin only, like the route. */}
       {user?.role === 'admin' && <SecretRequests />}
       {user?.role === 'admin' && view !== 'email' && <IdeaBox />}
-      {user?.role === 'admin' && view !== 'email' && <StatusDigest />}
+      {/* Phones: opened from an icon in the header bar; desktop: its own row, as before. */}
+      {user?.role === 'admin' && view !== 'email' && <StatusDigest hidden={compact && !digestOpen} onClose={compact ? () => setDigestOpen(false) : undefined} />}
 
       {/* Envelope requests come FIRST, above pending swarms. An agent waiting on an
           envelope cannot spawn anything at all, so this is the more blocking of the
@@ -486,7 +505,7 @@ function Dashboard() {
         <Section title="Needs you" count={waitingAgents.length + signins.length} variant="waiting">
           {/* Sign-ins first: each is an agent that told us it is stuck until Dave logs in. */}
           {signins.length > 0 && <div className={waitingAgents.length ? 'mb-2' : ''}><SigninCards pending={signins} onDone={reloadSignins} /></div>}
-          <div className="space-y-2">
+          <div className="space-y-1.5 md:space-y-2">
             {waitingAgents.map((agent) => (
               <AgentRow key={agent.id} agent={agent} showProject />
             ))}
@@ -504,7 +523,7 @@ function Dashboard() {
           )}
           <Section title={`Agents matching \u201c${query.trim()}\u201d`} count={agentHits.length} variant="active">
             {agentHits.length ? (
-              <div className="space-y-2">
+              <div className="space-y-1.5 md:space-y-2">
                 {agentHits.slice(0, 60).map((agent) => (
                   <AgentRow key={agent.id} agent={agent} showProject />
                 ))}
@@ -595,7 +614,7 @@ function Dashboard() {
           {/* Favourites first. Status still shows on each row, so a stopped
               favourite is visible rather than filed away out of sight. */}
           <Section title="Favorites" count={favoriteAgents.length} variant="active">
-            <div className="space-y-2">
+            <div className="space-y-1.5 md:space-y-2">
               {favoriteAgents.map((agent) => (
                 <AgentRow key={agent.id} agent={agent} showProject />
               ))}
@@ -603,7 +622,7 @@ function Dashboard() {
           </Section>
           
           <Section title="Active" count={activeAgents.length + activeSwarms.length} variant="active">
-            <div className="space-y-2">
+            <div className="space-y-1.5 md:space-y-2">
               {activeAgents.map((agent) => {
                 const own = activeSwarms.filter((s) => s.spawner && s.spawner.id === agent.id);
                 return (
@@ -638,7 +657,7 @@ function Dashboard() {
               one we could observe. Deliberately NOT collapsible-by-default. */}
           {unresponsiveAgents.length > 0 && (
             <Section title="Unresponsive" count={unresponsiveAgents.length} variant="active">
-              <div className="space-y-2">
+              <div className="space-y-1.5 md:space-y-2">
                 {unresponsiveAgents.map((agent) => (
                   <AgentRow key={agent.id} agent={agent} showProject />
                 ))}
@@ -648,7 +667,7 @@ function Dashboard() {
 
           {/* Idle Agents */}
           <Section title="Ready" count={idleAgents.length} variant="idle" defaultCollapsed={activeAgents.length > 0}>
-            <div className="space-y-2">
+            <div className="space-y-1.5 md:space-y-2">
               {idleAgents.map((agent) => (
                 <AgentRow key={agent.id} agent={agent} showProject />
               ))}
@@ -657,7 +676,7 @@ function Dashboard() {
 
           {/* Stopped Agents */}
           <Section title="Stopped" count={stoppedAgents.length} variant="stopped" defaultCollapsed={true}>
-            <div className="space-y-2">
+            <div className="space-y-1.5 md:space-y-2">
               {stoppedAgents.map((agent) => (
                 <AgentRow key={agent.id} agent={agent} showProject />
               ))}
