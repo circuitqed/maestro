@@ -924,7 +924,9 @@ lists the last 12 opened (localStorage `paletteRecent`). A stopped agent is star
 first. Ctrl+K inside an xterm is left alone (kill-line in a shell and in Claude's
 composer); Cmd+K works everywhere. The listener is on window in the capture phase so
 xterm and textareas never see it; its Esc is preventDefault'ed so the board overlay's
-Esc handler doesn't also close the agent.
+Esc handler doesn't also close the agent. On a phone (no hotkeys) the magnifier button in the header, and the one in the full-screen
+agent view's header, open the same palette (window event `maestro:palette`); from an open agent
+it switches agents without closing first.
 
 ### Hosts tab
 

@@ -67,8 +67,11 @@ function AgentPalette() {
       e.stopPropagation();
       setOpen((o) => !o);
     };
+    // Phones have no hotkeys: the header's search button (and the agent view's) sends this.
+    const onOpen = () => setOpen(true);
     window.addEventListener('keydown', onKey, true); // capture: before xterm or a textarea sees it
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('maestro:palette', onOpen);
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('maestro:palette', onOpen); };
   }, []);
 
   useEffect(() => {

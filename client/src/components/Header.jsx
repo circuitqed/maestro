@@ -82,6 +82,18 @@ function Header() {
             )}
           </button>
 
+          {/* Quick open (⌘K) as a button: the way in on a phone, where there are no hotkeys. */}
+          <button
+            onClick={() => window.dispatchEvent(new Event('maestro:palette'))}
+            title="Open an agent (⌘K)"
+            aria-label="Open an agent"
+            className="p-3 md:p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-5.2-5.2M17 10a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </button>
+
           {/* Phones: "What's been happening" (StatusDigest) opens from here; on desktop it
               is its own row on the dashboard. Dashboard.jsx listens for the event. */}
           {user?.role === 'admin' && (

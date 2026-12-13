@@ -124,6 +124,17 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
             <span className="flex-1 min-w-0 text-white text-sm font-medium truncate" title={sessionName}>
               {(agentRow && agentRow.name) || sessionName}
             </span>
+            {/* Switch agent without closing this one first: the ⌘K palette, which a phone can't summon by key. */}
+            <button
+              onClick={() => window.dispatchEvent(new Event('maestro:palette'))}
+              className="p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors flex-shrink-0"
+              title="Open another agent"
+              aria-label="Open another agent"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-5.2-5.2M17 10a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </button>
             {agentId != null && <div className="flex-shrink-0"><ViewToggle mode={mode} onChange={setViewMode} /></div>}
           </div>
           {mode === 'chat' && agentId != null && (
