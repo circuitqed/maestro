@@ -1842,7 +1842,7 @@ function renderUserPrompt(rec) {
           title={c.text}
         >
           <span className="w-1.5 h-1.5 rounded-full bg-gray-600" aria-hidden="true" />
-          keep-alive sent{ms ? ` · ${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}
+          {/\[status\]/.test(c.text) ? 'asked for a status' : 'keep-alive sent'}{ms ? ` · ${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}
         </div>
       </div>
     );

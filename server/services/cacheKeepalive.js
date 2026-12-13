@@ -62,6 +62,23 @@ const PING_TEXT =
   'on what you find. Do not start long work or wait on anything. If there is nothing, ' +
   'reply with a single "." and stop.';
 
+// The LAST ping of an idle stretch asks for a status instead (Dave, 2026-12-13: he kept
+// asking agents "where are things at?" when he came back). The cap means pings stop
+// anyway, so the turn that would have been the final "." leaves a summary at the bottom
+// of the chat for whoever opens it next. Same marker, so it counts toward the cap and
+// the review/yap-push code still sees it as a ping; STATUS_TAG lets the chat label it.
+export const STATUS_TAG = '[status]';
+const STATUS_TEXT =
+  `${MARKER} ${STATUS_TAG} Automatic, from Maestro, not from Dave: you have been idle a ` +
+  'while and this is the last keep-alive for now. Leave Dave a status he can read when ' +
+  'he comes back, at most 5 short lines: what you were working on, where it stands, ' +
+  'what happens next and who does it, and anything you are blocked on or need from him ' +
+  '(say "nothing" if so). If a quick check (`yap new`, a background job) changes the ' +
+  'picture, do it first. Do not start long work, and do not repeat a status you already ' +
+  'gave if nothing has changed since: then reply with a single "." and stop.';
+const STATUS_MIN_GAP_MS = 60 * 60 * 1000; // at most one status per agent per hour
+const lastStatus = new Map(); // agentId -> { at, realTurnTs }
+
 const accountKinds = new Map(); // hostKey -> { at, kinds: Map<dir, kind> }
 const files = new Map(); // agentId -> { at, sessionId, file }
 const pings = new Map(); // agentId -> { n, spent, counted: Set<turn ts> } since the last real turn
@@ -267,7 +284,7 @@ async function tick() {
       if (!worthKeeping(last.model)) continue;
       let st = pings.get(agent.id);
       if (!last.turnWasPing || !st) {
-        st = { n: 0, spent: 0, counted: new Set() };
+        st = { n: 0, spent: 0, counted: new Set(), realTurnTs: last.turnWasPing ? null : last.turnTs };
         pings.set(agent.id, st);
       }
       // A finished ping turn: add what it actually cost, once.
@@ -287,11 +304,21 @@ async function tick() {
       if (st.spent >= last.rewriteCost * CAP_FRACTION) continue;
       if (await hasDraft(agent, host)) continue;
 
+      // Will this be the last ping before the cap? Judged from what the pings so far
+      // cost on average (a status turn costs a little more; the cap is soft by one turn).
+      const cap = last.rewriteCost * CAP_FRACTION;
+      const avg = st.n > 0 ? st.spent / st.n : null;
+      const prevStatus = lastStatus.get(agent.id);
+      const wantStatus = avg != null && st.spent + 2 * avg >= cap
+        && getSetting('keepalive_status') !== 'off'
+        && !(prevStatus && (now - prevStatus.at < STATUS_MIN_GAP_MS || (st.realTurnTs && prevStatus.realTurnTs === st.realTurnTs)));
+
       // Settled by the transcript: its turn ended 270 s ago and nothing is in flight.
-      const out = await deliverWhenSafe(agent, PING_TEXT, { host, scope: SCOPE, settled: true });
+      const out = await deliverWhenSafe(agent, wantStatus ? STATUS_TEXT : PING_TEXT, { host, scope: SCOPE, settled: true });
+      if (out.sent && wantStatus) lastStatus.set(agent.id, { at: now, realTurnTs: st.realTurnTs });
       if (out.sent) {
         st.n += 1;
-        console.log(`keepalive: ${agent.name} ping ${st.n} at ${Math.round(age)}s, spent $${st.spent.toFixed(2)} of $${last.rewriteCost.toFixed(2)}`);
+        console.log(`keepalive: ${agent.name} ${wantStatus ? 'STATUS ' : ''}ping ${st.n} at ${Math.round(age)}s, spent $${st.spent.toFixed(2)} of $${last.rewriteCost.toFixed(2)}`);
       }
     } catch (err) {
       /* one agent's unreachable host must not stop the others */

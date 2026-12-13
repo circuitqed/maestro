@@ -607,6 +607,12 @@ last request started 270 s ago.
   true})` takes that evidence in place of the idle streak and still refuses questions.
 - **Measured:** em-sim-main's first ping read 295k from cache and wrote ~300 tokens,
   about $0.06 against a $1.47 rewrite.
+- **The last ping asks for a status** (Dave, 2026-12-13: he kept asking agents "where are
+  things at?"). When the pings so far say the next one is the last before the cap, it is
+  `[maestro keepalive] [status] …`: at most 5 lines on what it was doing, where it stands,
+  what's next and what it needs from Dave, or "." if nothing changed since its last status.
+  At most one per agent per hour and per real turn; chat labels it "asked for a status".
+  Setting `keepalive_status`=`off` turns just this off.
 - **Who:** Claude agents on an `api` account. `config.cacheKeepalive` true/false
   overrides per agent; the `cache_keepalive` setting `off` stops it everywhere.
 - **Never** into a busy pane or a question (inject.js), over a typed draft (Claude's
