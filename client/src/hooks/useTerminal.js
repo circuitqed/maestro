@@ -5,6 +5,7 @@ import { CanvasAddon } from '@xterm/addon-canvas';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
+import { COMPACT_QUERY } from './useMediaQuery';
 
 const RECONNECT_DELAYS = [500, 1000, 2000, 5000, 10000]; // Exponential backoff
 const VISIBILITY_RECONNECT_DELAY = 300; // ms to wait after tab becomes visible before reconnecting
@@ -25,7 +26,7 @@ function getDefaultFontSize() {
   const stored = localStorage.getItem(FONT_SIZE_KEY);
   if (stored) return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, parseInt(stored, 10)));
   // Larger default on mobile for readability
-  return window.matchMedia('(max-width: 768px)').matches ? 16 : 14;
+  return window.matchMedia(COMPACT_QUERY).matches ? 16 : 14;
 }
 
 function useTerminal(sessionName, hostId) {

@@ -5,6 +5,18 @@ export default {
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
   theme: {
+    // `md` is the desktop layout, and it is the exact complement of COMPACT_QUERY in
+    // src/hooks/useMediaQuery.js: >=768px, except a touch screen under 1024px (an
+    // unfolded foldable, a tablet in portrait), which gets the phone layout so every
+    // md: class agrees with the JS that picks the modal over the side panel. Order
+    // matters: Tailwind emits screens in this order, so md stays between sm and lg.
+    screens: {
+      sm: '640px',
+      md: { raw: '(min-width: 1024px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none)' },
+      lg: '1024px',
+      xl: '1280px',
+      '2xl': '1536px',
+    },
     extend: {
       colors: {
         primary: {

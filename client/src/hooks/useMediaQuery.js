@@ -24,3 +24,14 @@ function useMediaQuery(query) {
 }
 
 export default useMediaQuery;
+
+// The one definition of "compact" (phone-style) layout, shared with tailwind.config.js's
+// `md` screen, which is its exact complement. Narrow screens are compact, and so is a
+// touch screen under 1024px: an unfolded foldable (~890x626) or a tablet in portrait is
+// too short and too fingery for the desktop split (8px resize handle, 24px buttons, no
+// on-screen-keyboard tracking). Keep the two in step.
+export const COMPACT_QUERY = '(max-width: 767px), (max-width: 1023px) and (pointer: coarse)';
+
+export function useCompactLayout() {
+  return useMediaQuery(COMPACT_QUERY);
+}

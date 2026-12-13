@@ -66,9 +66,10 @@
 .katex-display > .katex { white-space: nowrap; }
 
 /* iOS Safari zooms the page whenever a focused field's text is under 16px, and does
-   not zoom back out. Every text field people type in on a phone gets 16px; md and up
-   keep whatever size the component sets. */
-@media (max-width: 767px) {
+   not zoom back out, whatever the width -- an unfolded foldable or a tablet zooms just
+   the same. So every text field on a touch screen (and on any narrow window) gets
+   16px; a desktop with a mouse keeps whatever size the component sets. */
+@media (max-width: 767px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
   textarea,
   select {
@@ -78,3 +79,8 @@
 
 /* Dashboard search: Maestro draws its own clear (x) button. */
 .maestro-search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+
+/* App shell height. 100vh on iOS Safari is the height with the toolbars hidden, so a
+   100vh shell runs ~100px under the bottom bar (the composer with it); dvh tracks the
+   visible area, including across a fold/unfold. 100vh stays as the fallback. */
+.app-shell { height: 100vh; height: 100dvh; }

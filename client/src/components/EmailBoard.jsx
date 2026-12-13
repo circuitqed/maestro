@@ -198,7 +198,7 @@ function DecideFocus({ cards, onDecide, onClose, busy }) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [card, cards.length, busy, onDecide, onClose]);
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-[6vh] px-3" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-[6dvh] px-3" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="w-full max-w-xl space-y-3">
         <div className="flex items-center text-xs text-gray-400 gap-3">
           <span>{cards.length ? `${Math.min(i, cards.length - 1) + 1} of ${cards.length} to decide` : 'All decided.'}</span>

@@ -6,7 +6,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { useApp } from '../context/AppContext';
-import useMediaQuery from '../hooks/useMediaQuery';
+import { useCompactLayout } from '../hooks/useMediaQuery';
 import VoiceButton from './VoiceButton';
 
 // Claude also emits LaTeX with \(...\) and \[...\] delimiters; remark-math only
@@ -2753,7 +2753,7 @@ function FileViewer({ agentId, path, onClose, variant = 'modal' }) {
           className={`max-w-full mx-auto rounded ${isSvg ? 'bg-white p-2' : ''}`}
         />
       ) : isPdf ? (
-        <iframe src={url} title={name} className="w-full h-[80vh] rounded bg-white" />
+        <iframe src={url} title={name} className="w-full h-[80dvh] rounded bg-white" />
       ) : !isTextish ? (
         <div className="text-gray-400 text-sm text-center py-8">No preview for this file type — use Download above.</div>
       ) : err ? (
@@ -2787,7 +2787,7 @@ function FileViewer({ agentId, path, onClose, variant = 'modal' }) {
   }
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
-      <div className="bg-gray-900 border border-gray-700 rounded-lg w-full max-w-4xl max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-gray-900 border border-gray-700 rounded-lg w-full max-w-4xl max-h-[90dvh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         {header}
         {body}
       </div>
@@ -2799,10 +2799,15 @@ function FileViewer({ agentId, path, onClose, variant = 'modal' }) {
 // ChatView
 // ---------------------------------------------------------------------------
 
+// Unsent composer text per agent, kept outside the component. Folding or unfolding a
+// foldable (or rotating a tablet) crosses the compact/desktop line, which swaps the
+// modal for the side panel and remounts ChatView; without this the draft vanished.
+const composerDrafts = new Map();
+
 function ChatView({ agentId, session, onMeta, headerSlot = null }) {
   const { sendAgentInput, answerAgentQuestion, getAgentPane, agentStates, agents } = useApp();
   // Desktop docks the file viewer as a side panel; mobile uses a modal (no room to dock).
-  const isDesktop = useMediaQuery('(min-width: 768px)');
+  const isDesktop = !useCompactLayout();
 
   // Which provider's transcript format to render (Claude vs Codex). Kept in a ref
   // too, so the long-lived WebSocket onmessage closure dedupes with the right key.
@@ -2849,7 +2854,10 @@ function ChatView({ agentId, session, onMeta, headerSlot = null }) {
   const [records, setRecords] = useState([]);
   const [connected, setConnected] = useState(false);
   const [banner, setBanner] = useState(null); // { type: 'error' | 'end', message }
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => composerDrafts.get(agentId) || '');
+  useEffect(() => {
+    if (input) composerDrafts.set(agentId, input); else composerDrafts.delete(agentId);
+  }, [agentId, input]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState(null);
   const blockingPromptRef = useRef(null);

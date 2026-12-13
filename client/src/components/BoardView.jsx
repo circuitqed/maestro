@@ -324,7 +324,7 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
     <div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 items-start">
         {COLUMNS.map((c) => (
-          <section key={c.key} aria-label={c.title} className="min-w-0 rounded-lg bg-gray-900/40 border border-gray-800 flex flex-col xl:max-h-[calc(100vh-300px)]">
+          <section key={c.key} aria-label={c.title} className="min-w-0 rounded-lg bg-gray-900/40 border border-gray-800 flex flex-col xl:max-h-[calc(100dvh-300px)]">
             <h2 className="flex items-baseline gap-2 px-3 pt-2.5 pb-2 text-sm font-medium">
               <span className={c.tone}>{c.title}</span>
               <span className="text-gray-500 tabular-nums text-xs">{cols[c.key].length}</span>

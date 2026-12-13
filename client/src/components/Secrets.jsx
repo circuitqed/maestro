@@ -120,7 +120,7 @@ export function StoreSecretDialog({ onClose }) {
 
   const field = 'w-full rounded-md bg-gray-950 border border-gray-700 px-2 py-1.5 text-base md:text-sm text-gray-100 focus:outline-none focus:border-primary-500';
   return (
-    <div className="fixed inset-0 z-[60] bg-black/60 flex items-start justify-center pt-[8vh] px-3" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] bg-black/60 flex items-start justify-center pt-[8dvh] px-3" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="w-full max-w-lg rounded-lg bg-gray-900 border border-gray-700 p-5 space-y-3">
         <div className="flex items-center">
           <h2 className="text-base font-semibold text-gray-100">Store a secret</h2>

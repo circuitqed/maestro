@@ -183,7 +183,7 @@ export default function WeeklyUsage({ onClose }) {
     <>
       <div className="fixed inset-0 bg-black/60 z-40" onClick={onClose} />
       <div className="fixed inset-0 z-50 flex items-start md:items-center justify-center p-0 md:p-6 pointer-events-none">
-        <div className="pointer-events-auto bg-gray-800 border border-gray-700 md:rounded-lg w-full max-w-6xl h-full md:h-auto md:max-h-[90vh] flex flex-col">
+        <div className="pointer-events-auto bg-gray-800 border border-gray-700 md:rounded-lg w-full max-w-6xl h-full md:h-auto md:max-h-[90dvh] flex flex-col">
           <div className="flex items-start justify-between gap-3 p-4 border-b border-gray-700">
             <div>
               <h2 className="text-white font-medium">Weekly usage</h2>

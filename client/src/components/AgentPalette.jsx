@@ -149,7 +149,7 @@ function AgentPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-black/50 flex items-start justify-center pt-[12vh] px-3"
+      className="fixed inset-0 z-[60] bg-black/50 flex items-start justify-center pt-[12dvh] px-3"
       onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
     >
       <div role="dialog" aria-modal="true" aria-label="Open an agent" className="w-full max-w-xl rounded-lg bg-gray-900 border border-gray-700 shadow-2xl overflow-hidden">
@@ -163,7 +163,7 @@ function AgentPalette() {
           aria-activedescendant={results[sel] ? `pal-${results[sel].id}` : undefined}
           className="w-full bg-transparent px-4 py-3 text-base text-gray-100 placeholder-gray-500 border-b border-gray-800 focus:outline-none"
         />
-        <ul ref={listRef} role="listbox" className="max-h-[50vh] overflow-y-auto py-1">
+        <ul ref={listRef} role="listbox" className="max-h-[50dvh] overflow-y-auto py-1">
           {results.length === 0 && <li className="px-4 py-3 text-sm text-gray-500">No agent matches “{q}”.</li>}
           {results.map((a, i) => {
             const [tone, label] = dot(a);

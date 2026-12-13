@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { useApp } from '../context/AppContext';
-import useMediaQuery from '../hooks/useMediaQuery';
+import { useCompactLayout } from '../hooks/useMediaQuery';
 import Header from './Header';
 import Dashboard from './Dashboard';
 import TerminalPanel from './TerminalPanel';
@@ -10,7 +10,7 @@ import SwarmPanel from './SwarmPanel';
 
 function Layout() {
   const { terminalOpen, activeTerminal, closeTerminal, activeSwarm, closeSwarm, panelFocus, dashboardView } = useApp();
-  const isMobile = useMediaQuery('(max-width: 767px)');
+  const isMobile = useCompactLayout();
   const terminalRef = useRef(null);
 
   // One slot, two tenants: whichever was opened last is on top, and the other is
@@ -83,7 +83,7 @@ function Layout() {
   // Mobile layout with modal
   if (isMobile) {
     return (
-      <div className="h-screen flex flex-col bg-gray-900">
+      <div className="app-shell flex flex-col bg-gray-900">
         <Header />
         <div className="flex-1 min-h-0 overflow-auto">
           <Dashboard />
@@ -110,7 +110,7 @@ function Layout() {
 
   if (boardOverlay) {
     return (
-      <div className="h-screen flex flex-col bg-gray-900">
+      <div className="app-shell flex flex-col bg-gray-900">
         <Header />
         <div className="flex-1 min-h-0 relative">
           <div className="h-full overflow-auto" aria-hidden="true">
@@ -139,7 +139,7 @@ function Layout() {
 
   // Desktop layout with resizable panel
   return (
-    <div className="h-screen flex flex-col bg-gray-900">
+    <div className="app-shell flex flex-col bg-gray-900">
       <Header />
       {slotFilled ? (
         <PanelGroup direction="horizontal" className="flex-1 min-h-0">
@@ -148,7 +148,7 @@ function Layout() {
               <Dashboard />
             </div>
           </Panel>
-          <PanelResizeHandle className="w-2 bg-gray-700 hover:bg-primary-500 cursor-col-resize transition-colors flex items-center justify-center group">
+          <PanelResizeHandle className="w-2 [@media(pointer:coarse)]:w-4 bg-gray-700 hover:bg-primary-500 cursor-col-resize transition-colors flex items-center justify-center group">
             <div className="w-1 h-8 bg-gray-600 group-hover:bg-primary-400 rounded-full transition-colors" />
           </PanelResizeHandle>
           <Panel defaultSize={65} minSize={30} style={{ display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import AgentRow from './AgentRow';
 import ProjectSettings from './ProjectSettings';
 import AddAgentForm from './AddAgentForm';
-import useMediaQuery from '../hooks/useMediaQuery';
+import { useCompactLayout } from '../hooks/useMediaQuery';
 
 // Git branch icon
 function GitIcon({ className }) {
@@ -35,7 +35,7 @@ function ProjectCard({ project, agents, isNew = false }) {
   // Phones: the whole title area toggles the card (the 24px chevron was the only
   // target), and the three action icons appear only once it is expanded, so a
   // collapsed name gets the row instead of ~7 characters. md+ is unchanged.
-  const isMobile = useMediaQuery('(max-width: 767px)');
+  const isMobile = useCompactLayout();
   const titleTap = isMobile ? { onClick: () => setExpanded((v) => !v), role: 'button', 'aria-expanded': expanded } : {};
 
   return (

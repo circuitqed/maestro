@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef, useState, useCallback } from 'react';
 import useTerminal from '../hooks/useTerminal';
-import useMediaQuery from '../hooks/useMediaQuery';
+import useMediaQuery, { useCompactLayout } from '../hooks/useMediaQuery';
 import '@xterm/xterm/css/xterm.css';
 
 // Control characters / escape sequences
@@ -60,10 +60,14 @@ const Terminal = forwardRef(function Terminal({ sessionName, hostId, showStatusB
     copySelection, copyScreen, pasteClipboard, changeFontSize, reconnect,
     getBufferText,
   } = useTerminal(sessionName, hostId);
-  const isMobile = useMediaQuery('(max-width: 767px)');
+  const isCompact = useCompactLayout();
   // A tablet is wider than the phone breakpoint but has no keyboard either.
   const isTouch = useMediaQuery('(pointer: coarse)');
-  const showKeyBar = isMobile || isTouch;
+  const showKeyBar = isCompact || isTouch;
+  // The two-row key bar is for phone widths only. An unfolded foldable is compact
+  // (modal, not side panel) but ~890px wide and ~520px tall: one row fits, and a
+  // second would cost the terminal two more lines of its scarce height.
+  const isMobile = useMediaQuery('(max-width: 767px)');
   const scrollIntervalRef = useRef(null);
   const [scrollControlsVisible, setScrollControlsVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -334,7 +338,7 @@ const Terminal = forwardRef(function Terminal({ sessionName, hostId, showStatusB
           style={{ backgroundColor: '#0d1117' }}
         >
           <div className="flex items-center justify-between px-3 py-2 bg-gray-800 border-b border-gray-700/50">
-            <span className="text-xs text-gray-400">{isMobile ? 'Long-press to select text' : 'Click and drag to select text'}</span>
+            <span className="text-xs text-gray-400">{isTouch || isMobile ? 'Long-press to select text' : 'Click and drag to select text'}</span>
             <button
               onTouchStart={(e) => { e.preventDefault(); setSelectMode(false); }}
               onClick={() => setSelectMode(false)}

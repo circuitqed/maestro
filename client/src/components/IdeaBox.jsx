@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import VoiceButton from './VoiceButton';
-import useMediaQuery from '../hooks/useMediaQuery';
+import { useCompactLayout } from '../hooks/useMediaQuery';
 
 /**
  * One sentence in, a running agent out (server/services/spawn.js).
@@ -38,7 +38,7 @@ export default function IdeaBox() {
   const [done, setDone] = useState(null);
   const inputRef = useRef(null);
   // A shorter placeholder on phones, where the long one wrapped to two lines at 16px.
-  const isMobile = useMediaQuery('(max-width: 767px)');
+  const isMobile = useCompactLayout();
 
   useEffect(() => {
     fetch('/api/hosts', { credentials: 'include' }).then((r) => r.json()).then((h) => setHosts(Array.isArray(h) ? h : [])).catch(() => {});

@@ -83,7 +83,7 @@ export default function QuickAsk() {
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-black/50 flex items-start justify-center pt-[12vh] px-3"
+      className="fixed inset-0 z-[60] bg-black/50 flex items-start justify-center pt-[12dvh] px-3"
       onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
     >
       <div role="dialog" aria-modal="true" aria-label={`Quick ask ${target?.name || 'Maestro'}`} className="w-full max-w-xl rounded-lg bg-gray-900 border border-gray-700 shadow-2xl overflow-hidden">
