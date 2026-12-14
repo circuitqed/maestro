@@ -48,6 +48,10 @@ answer; don't end with a bare ".".
   and make them at least as wide as values already used safely.
 - Use idle machines in the fleet for compute when your work needs it (`maestro-usage`
   and the Hosts tab show what's free), and say what you used.
+- Heavy jobs (big builds, reconstructions, simulations) don't go on the mac mini (16 GB) or
+  any machine near full memory or disk; check the Hosts tab first and cap parallelism. If a
+  machine is about to run out, Maestro pauses the biggest agent job (SIGSTOP) and resumes it
+  when it recovers; when told, move or lighten that job rather than starting another.
 - Never search from `/` or `~` without `-xdev` (`find / -xdev`, `fd --one-file-system`): the
   lab NAS is mounted on several hosts, and an unbounded crawl over it holds thousands of
   open files, which on 2026-12-12 left the NAS refusing everyone. Name the folder instead.

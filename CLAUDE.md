@@ -712,6 +712,20 @@ numbered option (`❯ 1. Yes`). The looser test is right for refusing a delivery
 a reply ending in a numbered list above a normal composer matched it -- cryostat and
 bose-linc both showed as waiting on the first deploy.
 
+### Host guard: pause the biggest agent job before a machine runs out (2026-12-14)
+
+`services/hostGuard.js`. On 2026-12-13 the mac mini (16 GB) ran Rust builds (rustc 5.7 GB),
+a 3D reconstruction, Chrome and whisper with its disk at 99%: three jetsam rounds, then a
+watchdog panic, then a night at the FileVault unlock screen. diskWatch had pushed 99% two
+minutes earlier; a push alone is too slow. Every minute per POSIX host: memory headroom
+(Linux MemAvailable+swap; macOS `kern.memorystatus_level`), disk free, and the processes
+under that login's tmux panes grouped by process group. Critical twice in a row -> SIGSTOP
+the largest agent job (>= 1 GB, its whole process group; never the agent CLI, never anything
+outside a pane: Chrome, Docker, other users), one more per 2 min, max 3 per host. Clear twice
+-> SIGCONT. The agent is told both times (yap-push safe moment), admins get a push, activity
+log `host_guard`. Paused jobs are saved in setting `host_guard_paused` so a redeploy resumes
+them. `host_guard` = `off` | `observe`. Thresholds are in the file header.
+
 ### "Do you trust this folder?" is answered by Maestro (Dave, 2026-12-14)
 
 `services/trustPrompt.js`. Dave asked that these never wait for him: every agent runs in a
