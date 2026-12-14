@@ -9,6 +9,7 @@ import { COMPACT_QUERY } from './useMediaQuery';
 
 const RECONNECT_DELAYS = [500, 1000, 2000, 5000, 10000]; // Exponential backoff
 const VISIBILITY_RECONNECT_DELAY = 300; // ms to wait after tab becomes visible before reconnecting
+const EXIT_REATTACH_MS = 60000; // keep re-attaching this long after a session ends
 const MAX_QUICK_RETRIES = 3; // Retries for manual reconnect attempts
 const MIN_FONT_SIZE = 10;
 const MAX_FONT_SIZE = 28;
@@ -42,6 +43,28 @@ function useTerminal(sessionName, hostId) {
   const wsRef = useRef(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimeoutRef = useRef(null);
+  // When the session ended (an agent restart, e.g. an account switch, kills and recreates
+  // it), keep re-attaching for a minute so the view follows the new session instead of
+  // reading "Session ended" as a crash. Reset by the first output after re-attaching.
+  const exitSinceRef = useRef(null);
+  const onSessionExit = (code, reconnect) => {
+    const first = !exitSinceRef.current;
+    if (first) exitSinceRef.current = Date.now();
+    const waiting = code !== 255 && Date.now() - exitSinceRef.current < EXIT_REATTACH_MS;
+    if (first && xtermRef.current) {
+      xtermRef.current.write(waiting
+        ? `\r\n\x1b[33mSession ended (code: ${code}); reattaching if it restarts...\x1b[0m\r\n`
+        : `\r\n\x1b[33mSession ended (code: ${code})${exitHint(code)}\x1b[0m\r\n`);
+    }
+    if (waiting) {
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = setTimeout(() => {
+        if (mountedRef.current) reconnect();
+      }, 2000);
+    } else if (!first && xtermRef.current) {
+      xtermRef.current.write(`\r\n\x1b[33mStill no session${exitHint(code)}\x1b[0m\r\n`);
+    }
+  };
   const currentSessionRef = useRef(null); // Track current session to detect changes
   const mountedRef = useRef(true); // Track if component is mounted
   const lastConnectTimeRef = useRef(0); // Track when we last connected
@@ -299,6 +322,7 @@ function useTerminal(sessionName, hostId) {
 
         switch (data.type) {
           case 'output':
+            exitSinceRef.current = null;
             // Decode base64 if encoding is specified
             let outputData = data.data;
             if (data.encoding === 'base64') {
@@ -341,7 +365,7 @@ function useTerminal(sessionName, hostId) {
             xtermRef.current.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
             break;
           case 'exit':
-            xtermRef.current.write(`\r\n\x1b[33mSession ended (code: ${data.code})${exitHint(data.code)}\x1b[0m\r\n`);
+            onSessionExit(data.code, () => { if (currentSessionRef.current === sessionKey) connectWebSocket(); });
             break;
           case 'replaced':
             // Another tab took over this session - don't reconnect
@@ -724,6 +748,7 @@ function useTerminal(sessionName, hostId) {
 
           switch (data.type) {
             case 'output': {
+              exitSinceRef.current = null;
               let outputData = data.data;
               if (data.encoding === 'base64') {
                 const binaryStr = atob(data.data);
@@ -762,7 +787,7 @@ function useTerminal(sessionName, hostId) {
               xtermRef.current.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
               break;
             case 'exit':
-              xtermRef.current.write(`\r\n\x1b[33mSession ended (code: ${data.code})${exitHint(data.code)}\x1b[0m\r\n`);
+              onSessionExit(data.code, () => attemptConnect());
               break;
             case 'replaced':
               xtermRef.current.write(`\r\n\x1b[33m${data.message}\x1b[0m\r\n`);
