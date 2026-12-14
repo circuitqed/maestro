@@ -1,6 +1,7 @@
-import { getAgents, updateAgentStatus, updateAgentLastSeen, getHost, updateHostStatus } from './db.js';
+import { getAgents, updateAgentStatus, updateAgentLastSeen, getHost, updateHostStatus, logActivity } from './db.js';
 import { startAgentSession } from './agentStart.js';
-import { getTmuxSessions, paneTarget, normalizeWindowsPane } from './tmux.js';
+import { getTmuxSessions, paneTarget, normalizeWindowsPane, sendKeys } from './tmux.js';
+import { trustAnswer } from './trustPrompt.js';
 import { getProvider } from './providers.js';
 import { execOnHost, isRemote, shellFor, isWindows } from './hosts.js';
 
@@ -102,6 +103,7 @@ async function capturePaneContent(sessionName, host = null) {
 async function checkPaneActivity(agentId, info) {
   const content = await capturePaneContent(info.sessionName, info.host);
   if (content === null) return;
+  if (await answerTrust(agentId, info, content)) return;
   noteWaiting(agentId, info, isQuestionWidget(content));
 
   // Check if content changed
@@ -363,6 +365,24 @@ export function isQuestionWidget(pane) {
   const onOption = lines.some((l) => /^❯\s*\d+[.)]\s+\S/.test(l));
   const numbered = lines.filter((l) => /^(❯\s*)?\d+[.)]\s+\S/.test(l)).length;
   return onOption && numbered >= 2;
+}
+
+// "Do you trust this folder?" is answered here, never left for Dave (trustPrompt.js).
+// At most once per 20 s per agent, so a prompt that doesn't go away isn't hammered.
+async function answerTrust(agentId, info, content) {
+  if (process.env.MAESTRO_TRUST_ANSWER === 'off') return false;
+  const keys = trustAnswer(content);
+  if (!keys) return false;
+  if (info.trustAnsweredAt && Date.now() - info.trustAnsweredAt < 20000) return true;
+  info.trustAnsweredAt = Date.now();
+  try {
+    await sendKeys(info.sessionName, keys, info.host);
+    console.log(`Agent ${info.sessionName}: answered the folder-trust prompt (${keys.join(' ')})`);
+    try { logActivity('trust_answered', null, agentId, `${info.sessionName}: "Do you trust this folder?" answered yes`); } catch { /* logging never blocks */ }
+  } catch (err) {
+    console.error(`Agent ${info.sessionName}: could not answer the trust prompt:`, err.message);
+  }
+  return true;
 }
 
 function noteWaiting(agentId, info, waiting) {

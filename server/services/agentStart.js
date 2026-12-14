@@ -18,9 +18,15 @@ import { randomUUID } from 'crypto';
 import { getProject, updateAgentStatus, getAgent, setAgentClaudeSessionId, setAgentActiveAccount } from './db.js';
 import { getProvider } from './providers.js';
 import { createSession, startProviderSession } from './tmux.js';
-import { execOnHost, isRemote, shellFor, isHostUnreachable, describeHostError } from './hosts.js';
+import { execOnHost, isRemote, shellFor, isHostUnreachable, describeHostError, isWindows } from './hosts.js';
 import { resolveAgentWorkingDir } from './projectPaths.js';
+import { pretrust, pretrustCodex } from './spawn.js';
 import { pinnedTranscriptExists, codexRolloutExists, adoptTranscriptFromOtherAccount } from './transcript.js';
+
+export function isHomeDir(dir) {
+  const d = String(dir).replace(/\/+$/, '');
+  return d === '' || d === '/root' || /^\/(home|Users)\/[^/]+$/.test(d) || d === '~' || d === '$HOME';
+}
 
 function fail(code, message) {
   const err = new Error(message);
@@ -109,6 +115,19 @@ export async function startAgentSession(agent, host, { registerAgent } = {}) {
       }
     } catch {
       codexResumeId = null;
+    }
+  }
+
+  // Mark the directory trusted for the account this agent runs as, so Claude/Codex
+  // don't stop on "Do you trust this folder?" (trustPrompt.js; the monitor answers any
+  // that still appear). Never a home directory: trust is inherited by subfolders, and
+  // Claude keeps a home directory's answer for the session only anyway.
+  if (workingDir && !isWindows(host) && !isHomeDir(workingDir)) {
+    try {
+      if (provider.id === 'claude') await pretrust(host, workingDir, agent.config?.claudeConfigDir || null);
+      else if (provider.id === 'codex') await pretrustCodex(host, workingDir);
+    } catch (err) {
+      console.error(`start ${agent.screen_session}: pre-trust failed:`, err.message);
     }
   }
 

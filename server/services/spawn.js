@@ -295,7 +295,7 @@ if os.path.exists(cfg):
 os.replace(tmp, cfg)
 `;
 
-async function pretrust(host, dir, configDir) {
+export async function pretrust(host, dir, configDir) {
   const cfg = configDir ? `${configDir.replace(/\/$/, '')}/.claude.json` : '$HOME/.claude.json';
   const b64 = Buffer.from(TRUST_PY).toString('base64');
   const cmd = `f=$(mktemp) && echo ${shellQuote(b64)} | base64 -d > "$f" && python3 "$f" ${configDir ? shellQuote(cfg) : `"${cfg}"`} ${shellQuote(dir)}; r=$?; rm -f "$f"; exit $r`;
@@ -306,7 +306,7 @@ async function pretrust(host, dir, configDir) {
 // Codex asks "Do you trust this folder?" on the first start in a new directory. The
 // answer is kept in ~/.codex/config.toml as a [projects."<dir>"] table; add one unless
 // that directory already has it.
-async function pretrustCodex(host, dir) {
+export async function pretrustCodex(host, dir) {
   const table = `[projects.${JSON.stringify(dir)}]`;
   const add = `\n${table}\ntrust_level = "trusted"\n`;
   const cmd = `c="\${CODEX_HOME:-$HOME/.codex}/config.toml"; mkdir -p "$(dirname "$c")" && touch "$c" && { grep -qF ${shellQuote(table)} "$c" || printf '%s' ${shellQuote(add)} >> "$c"; }`;

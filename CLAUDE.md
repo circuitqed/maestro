@@ -712,6 +712,19 @@ numbered option (`❯ 1. Yes`). The looser test is right for refusing a delivery
 a reply ending in a numbered list above a normal composer matched it -- cryostat and
 bose-linc both showed as waiting on the first deploy.
 
+### "Do you trust this folder?" is answered by Maestro (Dave, 2026-12-14)
+
+`services/trustPrompt.js`. Dave asked that these never wait for him: every agent runs in a
+directory he set up. Two layers: `agentStart` pre-trusts the working directory for the
+agent's account before launch (spawn.js `pretrust`/`pretrustCodex`; never a home dir, since
+trust is inherited by subfolders), and the monitor answers one that appears anyway (home-dir
+agents get it on every start: Claude keeps that answer for the session only). Unnumbered
+dialogs (`❯ No, exit` / `Yes, I trust this folder`) are driven with Down/Enter; numbered ones
+press the Yes digit. ONLY this prompt: it needs the trust question above, a Yes option, and no
+composer rule below, else null. Logged as `trust_answered`; env `MAESTRO_TRUST_ANSWER=off`
+stops it. Permission prompts and the "This session belongs to another account" dialog are
+still Dave's.
+
 ### Board "Waiting on a job or agent" needs evidence (2026-12-13)
 
 The shepherd (`services/shepherd.js`) labels an idle agent `waiting_on_job` from a model
