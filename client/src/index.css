@@ -2,6 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Top guard band (Dave, 2026-12-15): the iPhone Duo fades the top strip of the screen
+   and taps there don't land, so a modal's close button pinned to the top couldn't be
+   hit. On touch screens up to 1023px wide (COMPACT's touch half) nothing interactive
+   sits in that strip: the page and every full-screen overlay start below it. */
+:root { --top-guard: 0px; }
+@media (max-width: 1023px) and (pointer: coarse) {
+  :root { --top-guard: 28px; }
+  body { padding-top: var(--top-guard); }
+  .fixed.inset-0 { top: var(--top-guard); }
+}
+
 /* Custom scrollbar for dark theme */
 ::-webkit-scrollbar {
   width: 8px;

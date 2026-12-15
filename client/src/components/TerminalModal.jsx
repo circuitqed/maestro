@@ -100,7 +100,7 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
   return (
     <div
       className="fixed left-0 right-0 z-50 bg-gray-900 overflow-hidden"
-      style={{ top: viewport.offsetTop, height: viewport.height }}
+      style={{ top: `calc(${viewport.offsetTop}px + var(--top-guard))`, height: `calc(${viewport.height}px - var(--top-guard))` }}
     >
       {/* Inner container fills the visible area above the keyboard */}
       <div className="flex flex-col h-full w-full overflow-hidden">
