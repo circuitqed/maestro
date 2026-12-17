@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# maestro-github — GitHub deploy keys for maestro-admin, through Maestro's own GitHub
+# login (you never hold a GitHub token). Issuer only: needs ~/.maestro/issuer-token.
+#
+#   maestro-github keys OWNER/REPO                          list deploy keys (id, title, read-only)
+#   maestro-github add OWNER/REPO PUBKEY_FILE "TITLE" [--write]
+#        PUBKEY_FILE holds the requester's SSH PUBLIC key (they post it on yap; a public
+#        key is not a secret). Read-only unless --write. TITLE: whose key, what for.
+#        Re-adding the same key returns the existing one.
+#   maestro-github remove OWNER/REPO KEY_ID                 the undo
+#
+# The requester makes the key on its own machine, e.g.
+#   ssh-keygen -t ed25519 -N '' -f ~/.ssh/deploy/REPO-ro  and an ~/.ssh/config alias
+#   Host github-REPO-ro / HostName github.com / User git / IdentityFile ~/.ssh/deploy/REPO-ro
+# Every add/remove is in Maestro's activity log; also log it in your CHANGES.md and on yap.
+set -euo pipefail
+if [ -z "${MAESTRO_URL:-}" ] && [ -r "$HOME/.maestro/env" ]; then . "$HOME/.maestro/env"; fi
+BASE="${MAESTRO_URL:-http://localhost:7007}"
+TOKEN_FILE="${MAESTRO_AGENT_TOKEN_FILE:-$HOME/.maestro/agent-token}"
+ISSUER_FILE="$HOME/.maestro/issuer-token"
+die() { printf '%s\n' "$*" >&2; exit 1; }
+[ -r "$TOKEN_FILE" ] || die "no agent token at $TOKEN_FILE"
+[ -r "$ISSUER_FILE" ] || die "no issuer token at $ISSUER_FILE: only maestro-admin can manage deploy keys"
+SESSION="${MAESTRO_SESSION:-}"
+if [ -z "$SESSION" ] && [ -n "${TMUX:-}" ]; then SESSION="$(tmux display-message -p '#S' 2>/dev/null || true)"; fi
+[ -n "$SESSION" ] || die "cannot tell which agent this is: not inside tmux and no MAESTRO_SESSION set"
+H=(-H "X-Maestro-Agent-Token: $(cat "$TOKEN_FILE")" -H "X-Maestro-Session: $SESSION" -H "X-Maestro-Issuer-Token: $(cat "$ISSUER_FILE")")
+case "${1:-}" in
+  keys) [ -n "${2:-}" ] || die "usage: maestro-github keys OWNER/REPO"
+    curl -sS --fail-with-body -G "$BASE/api/agent/github/keys" --data-urlencode "repo=$2" "${H[@]}"; echo ;;
+  add) [ $# -ge 4 ] && [ -r "$3" ] || die 'usage: maestro-github add OWNER/REPO PUBKEY_FILE "TITLE" [--write]'
+    W=false; [ "${5:-}" = --write ] && W=true
+    RP="$2" F="$3" T="$4" W="$W" python3 -c 'import json,os; print(json.dumps({"repo":os.environ["RP"],"key":open(os.environ["F"]).read().strip(),"title":os.environ["T"],"write":os.environ["W"]=="true"}))' \
+      | curl -sS --fail-with-body -X POST "$BASE/api/agent/github/keys" "${H[@]}" -H 'Content-Type: application/json' --data-binary @-; echo ;;
+  remove) [ -n "${2:-}" ] && [[ "${3:-}" =~ ^[0-9]+$ ]] || die "usage: maestro-github remove OWNER/REPO KEY_ID"
+    curl -sS --fail-with-body -X DELETE -G "$BASE/api/agent/github/keys/$3" --data-urlencode "repo=$2" "${H[@]}"; echo ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
+esac

@@ -17,6 +17,7 @@ import { metered, billed, awsProjectFor } from '../services/awsMeter.js';
 import { requestClear, cancelClear } from '../services/selfClear.js';
 import { requestSignin, signinStatus, closeByAgent } from '../services/signins.js';
 import { requestSecret, requestStatus, isIssuer, pendingForIssuer, fulfilByIssuer } from '../services/secrets.js';
+import { listDeployKeys, addDeployKey, removeDeployKey } from '../services/github.js';
 import { isTriageAgent, upsertCards, knownThreads, pendingActions, finishAction, passDone } from '../services/emailTriage.js';
 import {
   submitTask, getTask, acknowledgeTask, finishTask, cancelTask,
@@ -111,6 +112,25 @@ router.get('/secrets-pending', issuerOnly, (req, res) => res.json(pendingForIssu
 router.post('/secrets/:id/fulfil', issuerOnly, async (req, res) => {
   try { res.json(await fulfilByIssuer(req.agent, Number(req.params.id), req.body && req.body.value)); }
   catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+// GitHub deploy keys, issuer (maestro-admin) only: see services/github.js. Logged.
+const gfail = (res, err) => res.status(err.status || 502).json({ error: err.message });
+const glog = (req, msg) => { try { getDb().prepare("INSERT INTO activity_log (event_type, agent_id, message) VALUES ('github_deploy_key', ?, ?)").run(req.agent.id, msg); } catch {} };
+router.get('/github/keys', issuerOnly, async (req, res) => {
+  try { res.json(await listDeployKeys(String(req.query.repo || ''))); } catch (err) { gfail(res, err); }
+});
+router.post('/github/keys', issuerOnly, async (req, res) => {
+  const b = req.body || {};
+  try {
+    const out = await addDeployKey(String(b.repo || ''), b.key, b.title, { write: b.write === true });
+    glog(req, `${req.agent.name} ${out.existed ? 'found existing' : 'added'} deploy key ${out.id} '${out.title}' on ${b.repo} (${out.readOnly ? 'read-only' : 'WRITE'})`);
+    res.json(out);
+  } catch (err) { gfail(res, err); }
+});
+router.delete('/github/keys/:id', issuerOnly, async (req, res) => {
+  const repo = String(req.query.repo || '');
+  try { const out = await removeDeployKey(repo, Number(req.params.id)); glog(req, `${req.agent.name} removed deploy key ${req.params.id} from ${repo}`); res.json(out); }
+  catch (err) { gfail(res, err); }
 });
 router.get('/secrets/:id', (req, res) => {
   try { res.json(requestStatus(req.agent, Number(req.params.id))); } catch (err) { res.status(err.status || 500).json({ error: err.message }); }

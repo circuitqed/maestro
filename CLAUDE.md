@@ -961,6 +961,18 @@ reads strangers' mail. **Gap:** `dave` is in the docker group (root-equivalent),
 agent can still reach /home/maestro through a container; the isolation is only real once
 ordinary agents run as a non-docker user with a self-service deploy command.
 
+### GitHub deploy keys for maestro-admin: `maestro-github` (2026-12-17)
+
+maestro-admin is every agent's first stop for access, but held no GitHub credential, so
+each "read access to repo X" bounced to Dave or the orchestrator (and it asked Dave for
+an org-admin token). Now `maestro-github keys|add|remove` (routes `/api/agent/github/keys`,
+`services/github.js` add/list/removeDeployKey) adds deploy keys with Maestro's own gh
+token, gated by the secrets issuer token (`issuerOnly`, not the spoofable shared agent
+token). Read-only unless `--write`; public keys only; deploy keys only (no repo
+creation, settings or collaborators); every add/remove in the activity log as
+`github_deploy_key`. The requester makes the key on its own host and posts the PUBLIC
+half on yap. Installed at `~maestro/.local/bin/maestro-github`.
+
 ### Fleet rules for every agent: `fleet/AGENT-RULES.md` (2026-12-12)
 
 From a review of a week of Dave's messages (about 620 across the fleet): most were approving,

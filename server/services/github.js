@@ -137,3 +137,41 @@ export async function setupGithub(host, dir, full, { allowExisting = false, desc
   }
   return { repo: full, url: `https://github.com/${full}`, remote, created: !exists, pushed, note, remote_host: isRemote(host) ? host.name : 'local' };
 }
+
+// --- Deploy keys for maestro-admin (2026-12-17) ------------------------------------
+// maestro-admin is the fleet's first stop for access requests, but holds no GitHub
+// credential, so every "give me read access to repo X" bounced to Dave or to the
+// orchestrator. These let it add, list and remove DEPLOY KEYS (one repo each) with
+// Maestro's gh token, without ever seeing that token. Reached only through the
+// issuer-token routes in agentApi.js. Nothing here creates repos, changes settings
+// or touches collaborators.
+const PUBKEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/=]{40,}$/;
+
+export async function listDeployKeys(full) {
+  if (!validRepo(full)) throw Object.assign(new Error('repo must be owner/name'), { status: 400 });
+  const r = await gh('GET', `/repos/${full}/keys?per_page=100`);
+  if (r.status !== 200) throw ghError(`Listing deploy keys on ${full}`, r);
+  return r.data.map((k) => ({ id: k.id, title: k.title, readOnly: k.read_only, createdAt: k.created_at }));
+}
+
+export async function addDeployKey(full, key, title, { write = false } = {}) {
+  if (!validRepo(full)) throw Object.assign(new Error('repo must be owner/name'), { status: 400 });
+  const pub = String(key || '').trim().split(/\s+/).slice(0, 2).join(' ');
+  if (!PUBKEY.test(pub)) throw Object.assign(new Error('key must be an SSH PUBLIC key (one line, e.g. ssh-ed25519 AAAA...)'), { status: 400 });
+  const t = String(title || '').trim().slice(0, 100);
+  if (!t) throw Object.assign(new Error('title is required (say whose key and what for)'), { status: 400 });
+  const existing = await gh('GET', `/repos/${full}/keys?per_page=100`);
+  if (existing.status !== 200) throw ghError(`Reading ${full}`, existing);
+  const same = existing.data.find((k) => String(k.key).trim().split(/\s+/).slice(0, 2).join(' ') === pub);
+  if (same) return { id: same.id, title: same.title, readOnly: same.read_only, existed: true };
+  const r = await gh('POST', `/repos/${full}/keys`, { title: t, key: pub, read_only: !write });
+  if (r.status !== 201) throw ghError(`Adding a deploy key to ${full}`, r);
+  return { id: r.data.id, title: r.data.title, readOnly: r.data.read_only, existed: false };
+}
+
+export async function removeDeployKey(full, id) {
+  if (!validRepo(full) || !Number.isInteger(id)) throw Object.assign(new Error('repo and numeric key id required'), { status: 400 });
+  const r = await gh('DELETE', `/repos/${full}/keys/${id}`);
+  if (r.status !== 204) throw ghError(`Removing deploy key ${id} from ${full}`, r);
+  return { removed: id };
+}
