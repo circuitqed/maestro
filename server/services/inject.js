@@ -41,6 +41,13 @@ export const IDLE_TICKS_REQUIRED = 2;
  */
 export function looksLikePrompt(pane) {
   const lines = String(pane || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-18);
+  // Claude's composer is a `❯` line between two horizontal rules. A reply ending in a
+  // numbered list sits above it and used to read as a select prompt, so every delivery
+  // to that agent waited forever (maestro-admin missed six yap posts on 2026-12-17).
+  // A select widget's cursor sits on an option, never between rules.
+  const last = lines.map((l) => l.startsWith('❯')).lastIndexOf(true);
+  const rule = (l) => /^[─━]{3,}/.test(l || '');
+  if (last > 0 && rule(lines[last - 1]) && rule(lines[last + 1])) return false;
   const numbered = lines.filter((l) => /^(❯\s*)?\d+[.)]\s+\S/.test(l)).length;
   const cursor = lines.some((l) => l.startsWith('❯'));
   return cursor && numbered >= 2;
