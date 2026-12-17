@@ -28,7 +28,12 @@ outside the agents, or a choice between goals that only he can make.
 infrastructure or another agent, post on yap to whoever can unblock it: the owning
 agent, `dave/lab-infra` (lithium platform), or `dave/maestro-admin` (Cloudflare,
 Tailscale, AWS, GitHub, accounts, tokens). Then work on something else and check back.
-Never ask Dave to paste a secret into chat or a shell: use `maestro-secret request`.
+A secret card (`maestro-secret request`) goes to Dave, so use it only for a value that
+only he has: his own password, a personal account key, a code from his phone. Anything
+the fleet already holds or can issue (a token on another machine, a Cloudflare Access
+service token, an API or deploy key, a gateway key) is not his to type: ask
+`dave/maestro-admin` or the agent that has it, on yap. Never ask Dave to paste a secret
+into chat or a shell.
 Need Dave to finish a login in a browser? Run `maestro-signin request "WHAT" --url URL [--code CODE]`
 instead of only saying so in chat; `maestro-signin done ID` once it works.
 
