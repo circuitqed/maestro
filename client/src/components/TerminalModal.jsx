@@ -86,6 +86,34 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
     };
   }, []);
 
+  // A hardware keyboard on iOS (the iPhone Duo's) shows a one-line shortcut bar at the
+  // bottom of the screen but does NOT shrink the visual viewport for it, so the composer
+  // sat under the bar. When a text field here has focus on a touch screen and the
+  // viewport has NOT shrunk (no on-screen keyboard took the space), keep --kb-bar clear
+  // at the bottom. With the on-screen keyboard the viewport shrinks and this stays off.
+  const [kbBar, setKbBar] = useState(false);
+  useEffect(() => {
+    if (!window.matchMedia?.('(pointer: coarse)').matches) return;
+    const vv = window.visualViewport;
+    const typing = () => {
+      const el = document.activeElement;
+      return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|url|email|)$/i.test(el.type)) || el.isContentEditable);
+    };
+    const check = () => {
+      const shrunk = vv ? window.innerHeight - vv.height > 120 : false;
+      setKbBar(typing() && !shrunk);
+    };
+    const later = () => setTimeout(check, 0);
+    document.addEventListener('focusin', check);
+    document.addEventListener('focusout', later);
+    vv?.addEventListener('resize', check);
+    return () => {
+      document.removeEventListener('focusin', check);
+      document.removeEventListener('focusout', later);
+      vv?.removeEventListener('resize', check);
+    };
+  }, []);
+
   // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -100,7 +128,7 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
   return (
     <div
       className="fixed left-0 right-0 z-50 bg-gray-900 overflow-hidden"
-      style={{ top: `calc(${viewport.offsetTop}px + var(--top-guard))`, height: `calc(${viewport.height}px - var(--top-guard))` }}
+      style={{ top: `calc(${viewport.offsetTop}px + var(--top-guard))`, height: `calc(${viewport.height}px - var(--top-guard)${kbBar ? ' - var(--kb-bar)' : ''})` }}
     >
       {/* Inner container fills the visible area above the keyboard */}
       <div className="flex flex-col h-full w-full overflow-hidden">
