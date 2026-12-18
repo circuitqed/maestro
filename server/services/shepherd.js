@@ -74,19 +74,22 @@ function gatewayKey() {
   return { key: env.ANTHROPIC_AUTH_TOKEN, base: env.ANTHROPIC_BASE_URL.replace(/\/$/, '') };
 }
 
-async function ask(system, text, maxTokens = 400) {
+// maxTokens covers the model's THINKING as well as its answer (claude-sonnet-5-5 thinks
+// unasked), so a limit sized for the answer alone can return no text at all: the digest
+// came back blank on 2026-12-18 at 1200. Leave plenty; unused tokens cost nothing.
+async function ask(system, text, maxTokens = 4000) {
   const { key, base } = gatewayKey();
   const res = await fetch(`${base}/v1/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': key, authorization: `Bearer ${key}`, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: text }] }),
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(90000),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body?.error?.message || `HTTP ${res.status}`);
   const out = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   const cost = Number(res.headers.get('x-litellm-response-cost')) || 0;
-  return { out, cost };
+  return { out, cost, truncated: body.stop_reason === 'max_tokens' };
 }
 
 // The recent conversation, compacted: who said what, tool calls by name. Python 3.6+
@@ -166,7 +169,7 @@ function row(agentId) {
 export async function reviewAgent(agent, host, key) {
   const text = await excerpt(agent, host);
   if (!text) return null;
-  const { out, cost } = await ask(REVIEW_SYSTEM, `Agent "${agent.name}" on ${host ? host.name : 'oracle'}.\n\n${text}`, 900);
+  const { out, cost } = await ask(REVIEW_SYSTEM, `Agent "${agent.name}" on ${host ? host.name : 'oracle'}.\n\n${text}`, 4000);
   let v;
   try { v = parse(out); } catch (err) {
     // Remember the failure at this point in the conversation, or every tick pays
@@ -376,8 +379,9 @@ export async function digest() {
     .slice(0, 120)
     .map((r) => `- ${byId.get(r.agent_id).name} [${r.status}${r.flag ? ', FLAGGED' : ''}; reviewed ${String(r.reviewed_at).slice(0, 16)}]: ${r.summary}${r.todo ? ` TODO for Dave: ${r.todo}` : ''}`);
   if (!lines.length) return { text: 'No agent has been reviewed yet.', cost: 0, at: new Date().toISOString() };
-  const { out, cost } = await ask(DIGEST_SYSTEM, lines.join('\n'), 1200);
-  return { text: out.trim(), cost, at: new Date().toISOString() };
+  const { out, cost, truncated } = await ask(DIGEST_SYSTEM, lines.join('\n'), 8000);
+  if (!out.trim()) throw new Error('the model returned no text; try again');
+  return { text: out.trim() + (truncated ? '\n\n*(cut off at the length limit)*' : ''), cost, at: new Date().toISOString() };
 }
 
 // --- "Now" lines for the board: what a WORKING agent is doing this minute -----------
