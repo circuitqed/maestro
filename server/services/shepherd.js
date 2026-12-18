@@ -363,6 +363,28 @@ export function dismiss(agentId) {
   return true;
 }
 
+// Every fleet digest is kept (newest 30), so one read before acting on it can be read
+// again afterwards, from any device.
+const DIGEST_KEEP = 30;
+function ensureDigests() {
+  getDb().exec(`CREATE TABLE IF NOT EXISTS shepherd_digests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    text TEXT NOT NULL,
+    cost REAL DEFAULT 0
+  )`);
+}
+export function listDigests() {
+  ensureDigests();
+  return getDb().prepare('SELECT id, at, text FROM shepherd_digests ORDER BY id DESC LIMIT ?').all(DIGEST_KEEP);
+}
+function saveDigest(d) {
+  ensureDigests();
+  const { lastInsertRowid } = getDb().prepare('INSERT INTO shepherd_digests (at, text, cost) VALUES (?, ?, ?)').run(d.at, d.text, d.cost || 0);
+  getDb().prepare('DELETE FROM shepherd_digests WHERE id <= ?').run(Number(lastInsertRowid) - DIGEST_KEEP);
+  return { id: Number(lastInsertRowid), ...d };
+}
+
 const DIGEST_SYSTEM = `You write Dave a short status digest of his AI agent fleet from one-line reviews of each agent. Plain, direct sentences; no headings beyond the two below; no filler.
 
 Format (markdown):
@@ -381,7 +403,7 @@ export async function digest() {
   if (!lines.length) return { text: 'No agent has been reviewed yet.', cost: 0, at: new Date().toISOString() };
   const { out, cost, truncated } = await ask(DIGEST_SYSTEM, lines.join('\n'), 8000);
   if (!out.trim()) throw new Error('the model returned no text; try again');
-  return { text: out.trim() + (truncated ? '\n\n*(cut off at the length limit)*' : ''), cost, at: new Date().toISOString() };
+  return saveDigest({ text: out.trim() + (truncated ? '\n\n*(cut off at the length limit)*' : ''), cost, at: new Date().toISOString() });
 }
 
 // --- "Now" lines for the board: what a WORKING agent is doing this minute -----------

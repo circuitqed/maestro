@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import IdeaBox from './IdeaBox';
 import StatusDigest from './StatusDigest';
 import { useApp } from '../context/AppContext';
@@ -59,7 +60,7 @@ function Section({ title, count, defaultCollapsed = false, children, variant = '
 const RESORT_MS = 30 * 1000;
 const INTERACT_HOLD_MS = 4 * 1000;
 
-function Dashboard() {
+function Dashboard({ tabSlot = null }) {
   const { dashboardView: view, setDashboardView: setView, projects, agents, createProject, agentStates, agentWaiting, shepherd, loadAgents, swarms, swarmAuths, user, projectsLoaded, agentsLoaded } = useApp();
   // Search across every agent and project. With ~100 agents the sections are too long
   // to scan; a query replaces them with one ranked list. "/" focuses it, Esc clears.
@@ -78,6 +79,13 @@ function Dashboard() {
     const toggle = () => setDigestOpen((o) => !o);
     window.addEventListener('maestro:digest', toggle);
     return () => window.removeEventListener('maestro:digest', toggle);
+  }, []);
+  // "New agent" is a button, not a standing row: the idea box opens from it.
+  const [ideaOpen, setIdeaOpen] = useState(false);
+  useEffect(() => {
+    const toggle = () => setIdeaOpen((o) => !o);
+    window.addEventListener('maestro:newagent', toggle);
+    return () => window.removeEventListener('maestro:newagent', toggle);
   }, []);
   useEffect(() => {
     const onKey = (e) => {
@@ -297,14 +305,8 @@ function Dashboard() {
         .filter(([, sc]) => sc >= 0).sort((x, y) => y[1] - x[1]).map(([p]) => p)
     : [];
 
-  return (
-    <div className="flex-1 overflow-auto p-3 md:p-6">
-      {/* Header with view toggle. On phones it is ONE row: the tabs, then icons for
-          search and add (the field opens under the tabs when asked for). It was two
-          rows plus padding, 142px, which with the cards below pushed the first agent off
-          the first screen. Desktop keeps the labelled field and button. */}
-      <div className="flex flex-wrap items-center justify-between gap-y-2 md:gap-y-3 mb-3 md:mb-6">
-        <div className="flex items-center md:gap-1 bg-gray-800 rounded-lg p-0.5 md:p-1 min-w-0">
+  const tabs = (
+        <div className="flex items-center md:gap-1 bg-gray-800 rounded-lg md:p-1 min-w-0">
           {[
             ['projects', 'Projects'], ['agents', 'Agents'], ['board', 'Board'], ['hosts', 'Hosts'],
             ...(user?.role === 'admin' ? [['email', 'Email']] : []),
@@ -313,7 +315,7 @@ function Dashboard() {
               key={v}
               onClick={() => setView(v)}
               aria-pressed={view === v}
-              className={`px-1.5 min-[400px]:px-2 md:px-4 h-10 md:h-auto md:py-2 text-xs min-[420px]:text-[13px] md:text-sm font-medium rounded-md transition-colors ${
+              className={`px-1.5 roomy:px-3 md:px-4 h-10 md:h-auto md:py-2 text-xs roomy:text-sm font-medium rounded-md transition-colors ${
                 view === v
                   ? 'bg-primary-600 text-white'
                   : 'text-gray-400 hover:text-white'
@@ -323,37 +325,16 @@ function Dashboard() {
             </button>
           ))}
         </div>
+  );
 
-        {/* Phones: search and add as icons on the tab row. */}
-        <div className="md:hidden ml-auto flex items-center">
-          {view !== 'hosts' && view !== 'email' && (
-            <button
-              type="button"
-              onClick={() => { if (searchOpen && !query) setSearchOpen(false); else setSearchOpen(true); }}
-              aria-expanded={searchOpen || !!query}
-              aria-label="Search agents and projects"
-              title="Search"
-              className={`w-10 h-10 flex items-center justify-center rounded-md transition-colors ${searchOpen || query ? 'text-white bg-gray-700' : 'text-gray-400 hover:text-white'}`}
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
-              </svg>
-            </button>
-          )}
-          {(view === 'projects' || view === 'agents') && (
-            <button
-              type="button"
-              onClick={() => (view === 'projects' ? setShowAddProject(!showAddProject) : setShowAddAgent(!showAddAgent))}
-              aria-label={view === 'projects' ? 'Add Project' : 'Add Agent'}
-              title={view === 'projects' ? 'Add Project' : 'Add Agent'}
-              className="ml-0.5 w-10 h-10 flex items-center justify-center rounded-md bg-primary-600 hover:bg-primary-700 text-white transition-colors"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 5v14M5 12h14" />
-              </svg>
-            </button>
-          )}
-        </div>
+  return (
+    <div className="flex-1 overflow-auto p-2 md:p-6">
+      {tabSlot && createPortal(tabs, tabSlot)}
+      {/* View tabs, search and add. Compact: the tabs are in the header bar, the header's
+          magnifier opens any agent, and this row only exists while the list filter is
+          open ("/" on a keyboard). */}
+      <div className={`${searchOpen || query ? 'flex mb-2' : 'hidden'} md:flex flex-wrap items-center justify-between md:gap-y-3 md:mb-6`}>
+        {!tabSlot && tabs}
 
         {view !== 'hosts' && view !== 'email' && (
           <div className={`relative order-last basis-full sm:order-none sm:basis-auto sm:flex-1 sm:mx-2 md:mx-3 min-w-0 md:max-w-md ${
@@ -404,11 +385,18 @@ function Dashboard() {
             + Add Project
           </button>
         )}
-        {view === 'agents' && (
+        {user?.role === 'admin' ? view !== 'email' && (
+          <button
+            onClick={() => setIdeaOpen((o) => !o)}
+            aria-expanded={ideaOpen}
+            className="hidden md:block ml-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-100 text-sm font-medium rounded transition-colors"
+          >
+            + New agent
+          </button>
+        ) : view === 'agents' && (
           <button
             onClick={() => setShowAddAgent(!showAddAgent)}
-            className="hidden md:block px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-sm
-                       font-medium rounded transition-colors"
+            className="hidden md:block px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium rounded transition-colors"
           >
             + Add Agent
           </button>
@@ -479,7 +467,14 @@ function Dashboard() {
 
       {/* New agent from one sentence (services/spawn.js). Admin only, like the route. */}
       {user?.role === 'admin' && <SecretRequests />}
-      {user?.role === 'admin' && view !== 'email' && <IdeaBox />}
+      {user?.role === 'admin' && (
+        <IdeaBox
+          hidden={!ideaOpen}
+          onClose={() => setIdeaOpen(false)}
+          onManual={() => { setIdeaOpen(false); setView('agents'); setShowAddAgent(true); }}
+          onProject={() => { setIdeaOpen(false); setView('projects'); setShowAddProject(true); }}
+        />
+      )}
       {/* Phones: opened from an icon in the header bar; desktop: its own row, as before. */}
       {user?.role === 'admin' && view !== 'email' && <StatusDigest hidden={compact && !digestOpen} onClose={compact ? () => setDigestOpen(false) : undefined} />}
 
@@ -501,8 +496,11 @@ function Dashboard() {
       {/* Agents stopped on a prompt only a person can answer (permission, question,
           dialog). Above both views, never collapsed, oldest first: each one is
           blocked until someone opens it, and nothing else on the page says so. */}
+      {/* The board has its own Needs-you column, but sign-ins are not agents and were
+          missing there. */}
+      {view === 'board' && signins.length > 0 && <div className="mb-2"><SigninCards pending={signins} onDone={reloadSignins} /></div>}
       {(waitingAgents.length + signins.length) > 0 && view !== 'board' && view !== 'email' && (
-        <Section title="Needs you" count={waitingAgents.length + signins.length} variant="waiting">
+        <Section key={view === 'hosts' ? 'h' : 'n'} title="Needs you" count={waitingAgents.length + signins.length} variant="waiting" defaultCollapsed={compact && view === 'hosts'}>
           {/* Sign-ins first: each is an agent that told us it is stuck until Dave logs in. */}
           {signins.length > 0 && <div className={waitingAgents.length ? 'mb-2' : ''}><SigninCards pending={signins} onDone={reloadSignins} /></div>}
           <div className="space-y-1.5 md:space-y-2">

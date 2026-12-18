@@ -3805,17 +3805,16 @@ function ChatView({ agentId, session, onMeta, headerSlot = null }) {
             className="hidden"
             onChange={(e) => { uploadFiles(e.target.files); e.target.value = ''; }}
           />
-          {/* Phones: attach and mic stack in one narrow column so the text field gets
-              the width (it was ~210px and its placeholder wrapped to three lines). The
-              mic stays one tap away. md+: "contents" dissolves the column, leaving
+          {/* Phones: side by side while the field is empty, so the composer is one line;
+              once there is text to wrap they stack and give the field the width. md+: "contents" dissolves the column, leaving
               attach, mic, field, Send in one row exactly as before. */}
-          <div className="flex flex-col flex-shrink-0 self-end md:contents">
+          <div className={`flex ${input.length > 24 ? 'flex-col roomy:flex-row' : ''} flex-shrink-0 self-end md:contents`}>
           <button
             type="button"
             onClick={() => fileInputRef.current && fileInputRef.current.click()}
             title="Attach files"
             aria-label="Attach files"
-            className="flex-shrink-0 self-end p-2 text-gray-400 hover:text-gray-200 hover:bg-gray-700 rounded transition-colors"
+            className="flex-shrink-0 self-end w-10 h-11 md:w-auto md:h-auto flex items-center justify-center md:p-2 text-gray-400 hover:text-gray-200 hover:bg-gray-700 rounded transition-colors"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" /></svg>
           </button>
@@ -3828,7 +3827,7 @@ function ChatView({ agentId, session, onMeta, headerSlot = null }) {
             onKeyDown={handleKeyDown}
             placeholder={isDesktop ? 'Message the agent…  (Enter to send, Shift+Enter for newline)' : 'Message…'}
             rows={1}
-            className="flex-1 min-w-0 min-h-[72px] md:min-h-[38px] max-h-40 overflow-y-auto resize-none rounded bg-gray-900 border border-gray-600 px-3 py-2 text-base md:text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
+            className="flex-1 min-w-0 min-h-[44px] md:min-h-[38px] max-h-40 overflow-y-auto resize-none rounded bg-gray-900 border border-gray-600 px-3 py-2 text-base md:text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
           />
           <button
             type="button"

@@ -13,6 +13,9 @@
   .fixed.inset-0 { top: var(--top-guard); }
 }
 
+/* The guard strip is the page's own background: without this it was white. */
+html, body { background: #111827; }
+
 /* Custom scrollbar for dark theme */
 ::-webkit-scrollbar {
   width: 8px;

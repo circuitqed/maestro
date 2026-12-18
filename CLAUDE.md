@@ -294,6 +294,17 @@ panel/modal header switches live. The tmux TUI stays the single source of truth:
 - **Mobile (< 768px):** Full-screen modal overlay with visual viewport tracking (keyboard-aware)
 - **"Compact" is one definition** (`COMPACT_QUERY` / `useCompactLayout()` in `hooks/useMediaQuery.js`): under 768px, OR a touch screen under 1024px (an unfolded iPhone Duo ~890x626, a portrait tablet), which gets the phone layout. Tailwind's `md` screen is its exact complement (`tailwind.config.js`), so never test `min-width: 768px` directly. Heights use `dvh` (iOS `vh` ignores the toolbars). The chat's unsent draft is kept per agent across the remount a fold/unfold causes. (2026-12-13)
 - **Phone dashboard (2026-12-13 design pass):** on compact the first agent row starts at y≈273 (was 825 at 390x844, off screen folded). One tab row with search icon + `+`; secret and sign-in requests are 48px rows that expand on tap; Idea box is one row; "What's been happening" sits behind a header icon (`maestro:digest` event); agent rows 48px with 44px action buttons. Desktop unchanged. Measure with the before/after numbers, not by eye, when adding anything above the agent list.
+- **Duo layouts (2026-12-18, from screenshots at 890x626, 626x890, 466x678, 377x678, 390x844):**
+  compact has ONE bar: Dashboard's tabs are portalled into Header (`tabSlot`), and there is no
+  standing row above the list. Wide touch screens (`SPLIT_QUERY`, 768-1023px) open an agent beside
+  `AgentSidebar` (288px; a button hides it, remembered); the board there is two stacks. Tapping a
+  row or card opens the agent; terminal, dismiss flag and favorite are in its ⋯ menu. The chat's
+  model/account/usage badges fold under the agent's name, and the composer is one line until typed
+  in. `roomy:` (600px) is the Tailwind screen for "more than a folded phone"; `min-[400px]:`
+  variants are silently dropped because `md` is a raw query. "New agent" (IdeaBox) opens from a
+  button, or the menu under 600px. This supersedes the tab row and idea row described above.
+- **Summaries are kept** (`shepherd_digests`, newest 30, `GET /api/shepherd/digests`): the newest
+  folds, earlier ones are listed under it. They used to live only in the component's state.
 - **Top guard band (2026-12-15):** the iPhone Duo fades the top strip of the screen and taps there don't land (Dave: modal X buttons unclickable, in other apps too). On touch screens up to 1023px, `--top-guard` (28px, `index.css`) pads the body and moves every `.fixed.inset-0` overlay and the TerminalModal down by it. A new full-screen element pinned to `top-0` some other way must add `var(--top-guard)` itself.
 - **Hardware-keyboard bar (2026-12-17):** with a hardware keyboard, iOS (Dave's iPhone Duo) shows a one-line shortcut bar at the bottom but does not shrink `visualViewport` for it, so the composer sat under it. TerminalModal keeps `--kb-bar` (56px, `index.css`) clear at the bottom while a text field has focus on a touch screen AND the viewport has not shrunk by more than 120px (an on-screen keyboard shrinks it, and then nothing is added).
 - **Text selection:** "Select" button (both desktop header and mobile toolbar) opens buffer as native selectable text overlay

@@ -11,6 +11,9 @@ export default {
     // md: class agrees with the JS that picks the modal over the side panel. Order
     // matters: Tailwind emits screens in this order, so md stays between sm and lg.
     screens: {
+      // Room for more than a folded phone: the Duo unfolded upright is 626px. (min-[..]
+      // variants do not work here: Tailwind drops them when a screen is a raw query.)
+      roomy: '600px',
       sm: '640px',
       md: { raw: '(min-width: 1024px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none)' },
       lg: '1024px',

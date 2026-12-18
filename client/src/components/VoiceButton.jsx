@@ -175,7 +175,7 @@ export default function VoiceButton({ value, onChange, inputRef, disabled }) {
         title={label}
         aria-label={label}
         aria-pressed={recording}
-        className={`p-2 rounded transition-colors disabled:opacity-60 ${
+        className={`w-10 h-11 md:w-auto md:h-auto flex items-center justify-center md:p-2 rounded transition-colors disabled:opacity-60 ${
           recording
             ? 'bg-red-600 text-white hover:bg-red-500'
             : busy

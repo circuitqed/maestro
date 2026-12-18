@@ -27,7 +27,9 @@ async function post(path, body) {
 const field = 'w-full rounded bg-gray-900 border border-gray-600 px-2.5 py-1.5 text-sm text-gray-100 focus:outline-none focus:border-blue-500';
 const label = 'block text-[11px] uppercase tracking-wide text-gray-400 mb-1';
 
-export default function IdeaBox() {
+// `hidden`: it opens from a "New agent" button. It stays mounted while hidden, so a
+// half-written idea or draft is still there when it is opened again.
+export default function IdeaBox({ hidden = false, onClose, onManual, onProject }) {
   const { projects, loadProjects, loadAgents, openAgentView } = useApp();
   const [idea, setIdea] = useState('');
   const [card, setCard] = useState(null);
@@ -95,12 +97,18 @@ export default function IdeaBox() {
       setIdea('');
       await Promise.all([loadProjects(), loadAgents()]);
       if (out.agent) openAgentView(out.agent, 'chat');
+      // Nothing to read unless part of the setup failed.
+      if (out.yap && !(out.github && out.github.error)) { setDone(null); if (onClose) onClose(); }
     } catch (e) {
       setError(e.message);
     } finally {
       setPhase('idle');
     }
   };
+
+  useEffect(() => { if (!hidden && inputRef.current) inputRef.current.focus(); }, [hidden]);
+
+  if (hidden) return null;
 
   const set = (k) => (e) => setCard((c) => ({ ...c, [k]: e.target.value }));
   const host = card && hosts.find((h) => h.id === Number(card.hostId));
@@ -130,7 +138,15 @@ export default function IdeaBox() {
         >
           {phase === 'drafting' ? 'Drafting…' : 'Draft'}
         </button>
+        <button type="button" onClick={onClose} aria-label="Close" title="Close"
+          className="flex-shrink-0 w-9 h-10 md:h-9 rounded text-gray-400 hover:text-gray-100 hover:bg-gray-700">×</button>
       </div>
+      {!card && (
+        <div className="flex gap-4 px-1 text-xs text-gray-400">
+          <button type="button" onClick={onManual} className="min-h-[36px] md:min-h-[26px] hover:text-gray-100">Set one up by hand</button>
+          <button type="button" onClick={onProject} className="min-h-[36px] md:min-h-[26px] hover:text-gray-100">Add a project</button>
+        </div>
+      )}
 
       {error && <p role="alert" className="mt-2 text-sm text-red-300">{error}</p>}
       {done && (() => {

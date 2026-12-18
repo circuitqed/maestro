@@ -35,3 +35,7 @@ export const COMPACT_QUERY = '(max-width: 767px), (max-width: 1023px) and (point
 export function useCompactLayout() {
   return useMediaQuery(COMPACT_QUERY);
 }
+
+// The part of "compact" wide enough for the agent list beside a conversation: the Duo
+// unfolded in landscape, a tablet in portrait.
+export const SPLIT_QUERY = '(min-width: 768px) and (max-width: 1023px) and (pointer: coarse)';

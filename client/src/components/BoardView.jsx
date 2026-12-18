@@ -4,6 +4,7 @@ import { hasChatView, iconProvider } from '../lib/providerCaps';
 import ProviderIcon from './ProviderIcon';
 import { sinceLabel } from '../lib/agentState';
 import { parseActivePrompt } from './ChatView';
+import useMediaQuery, { useCompactLayout, SPLIT_QUERY } from '../hooks/useMediaQuery';
 
 /**
  * Board: every agent as a card, in columns by what it needs from Dave.
@@ -89,6 +90,9 @@ function LiveQuestion({ agentId, onOpen }) {
 function Card({ agent, column, now, stats }) {
   const { openAgentView, sendAgentInput, shepherd, agentWaiting, dismissShepherdFlag, startAgent } = useApp();
   const [replying, setReplying] = useState(false);
+  const compact = useCompactLayout();
+  // Finger-sized on touch screens; the card itself opens the chat there.
+  const btn = 'px-3 md:px-2 min-h-[36px] md:min-h-0 py-0.5 text-xs rounded bg-gray-700 hover:bg-gray-600 text-gray-200';
   const [text, setText] = useState('');
   const [sent, setSent] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -136,22 +140,23 @@ function Card({ agent, column, now, stats }) {
       // The whole card opens the agent (on desktop, over the board; Esc comes back).
       // Its own buttons and the reply box keep their clicks.
       onClick={(e) => { if (!e.target.closest('button, textarea, form, a')) openFull(); }}
-      className={`rounded-md bg-gray-800/80 hover:bg-gray-800 border border-gray-700/70 border-l-2 ${COLUMNS.find((c) => c.key === column).rail} p-2.5 space-y-1.5 cursor-pointer`}
+      className={`rounded-md bg-gray-800/80 hover:bg-gray-800 border border-gray-700/70 border-l-2 ${COLUMNS.find((c) => c.key === column).rail} p-2 md:p-2.5 space-y-1 md:space-y-1.5 cursor-pointer`}
     >
       <div className="flex items-center gap-1.5 min-w-0">
         <ProviderIcon provider={iconProvider(agent.config)} className="w-3.5 h-3.5 flex-shrink-0" />
         <button
           type="button"
           onClick={openFull}
-          className="font-medium text-sm text-gray-100 truncate hover:text-white hover:underline text-left"
+          className="flex-shrink-0 max-w-[65%] md:flex-shrink md:max-w-none font-medium text-sm text-gray-100 truncate hover:text-white hover:underline text-left"
           title="Open"
         >
           {agent.name}
         </button>
+        {compact && <span className="truncate min-w-0 text-[11px] text-gray-500">{[agent.project_name, agent.host_name || 'oracle'].filter(Boolean).join(' · ')}</span>}
         {column === 'working' && <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse flex-shrink-0" aria-hidden="true" />}
         <span className="ml-auto text-[11px] text-gray-500 whitespace-nowrap tabular-nums">{when}</span>
       </div>
-      <div className="flex items-center gap-1.5 text-[11px] text-gray-500 min-w-0">
+      <div className="hidden md:flex items-center gap-1.5 text-[11px] text-gray-500 min-w-0">
         {agent.project_name && (
           <span className="inline-flex items-center gap-1 truncate">
             <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ background: agent.project_color || '#6b7280' }} />
@@ -165,9 +170,9 @@ function Card({ agent, column, now, stats }) {
       {column === 'needs' && !promptAt && review && review.todo && (
         <p className="text-xs text-amber-300">{review.todo}</p>
       )}
-      {column === 'working' && now && (
+      {column === 'working' && now && now.text && now.text.trim() !== '.' && (
         <p className="text-xs leading-snug text-blue-200 line-clamp-2" title={now.text}>
-          <span className="text-blue-400/80">{now.kind === 'tool' ? 'Running ' : 'Saying '}</span>{now.text}
+          <span className="text-blue-400/80">{now.kind === 'tool' ? 'Running ' : 'Saying '}</span>{now.text.replace(/\*\*|`/g, '')}
           {now.ts && <span className="text-gray-500"> · {String(sinceLabel(now.ts) || '')}</span>}
         </p>
       )}
@@ -180,28 +185,28 @@ function Card({ agent, column, now, stats }) {
         <p className="text-[11px] text-gray-500">Said it was waiting, but nothing of its own is running</p>
       )}
       {review && review.summary && (
-        <p className={`text-xs leading-snug ${column === 'working' ? 'line-clamp-2' : 'line-clamp-3'} ${stale ? 'text-gray-500' : 'text-gray-300'}`} title={review.summary}>
+        <p className={`text-xs leading-snug ${compact && stale ? 'line-clamp-1' : column === 'working' || compact ? 'line-clamp-2' : 'line-clamp-3'} ${stale ? 'text-gray-500' : 'text-gray-300'}`} title={review.summary}>
           {stale && <span className="text-gray-600">Earlier: </span>}
           {review.summary}
         </p>
       )}
 
-      <div className="flex items-center gap-1 pt-0.5">
+      <div className="flex flex-wrap items-center gap-1 pt-0.5">
         {agent.status === 'stopped' ? (
-          <button type="button" onClick={() => startAgent(agent.id)} className="px-2 py-0.5 text-xs rounded bg-gray-700 hover:bg-gray-600 text-gray-200">Start</button>
+          <button type="button" onClick={() => startAgent(agent.id)} className={btn}>Start</button>
         ) : (
           <>
-            {hasChatView(provider) && (
-              <button type="button" onClick={() => openAgentView(agent, 'chat')} className="px-2 py-0.5 text-xs rounded bg-gray-700 hover:bg-gray-600 text-gray-200">Chat</button>
+            {hasChatView(provider) && !compact && (
+              <button type="button" onClick={() => openAgentView(agent, 'chat')} className={btn}>Chat</button>
             )}
-            <button type="button" onClick={() => openAgentView(agent, 'terminal')} className="px-2 py-0.5 text-xs rounded bg-gray-700 hover:bg-gray-600 text-gray-200">Terminal</button>
+            <button type="button" onClick={() => openAgentView(agent, 'terminal')} className={btn}>Terminal</button>
             {!promptAt && column !== 'working' && (
-              <button type="button" onClick={() => setReplying((r) => !r)} aria-expanded={replying} className="px-2 py-0.5 text-xs rounded bg-gray-700 hover:bg-gray-600 text-gray-200">Reply</button>
+              <button type="button" onClick={() => setReplying((r) => !r)} aria-expanded={replying} className={btn}>Reply</button>
             )}
           </>
         )}
         {column === 'needs' && !promptAt && review && review.flag ? (
-          <button type="button" onClick={() => dismissShepherdFlag(agent.id)} title="Not needed: clear this flag" className="ml-auto px-1.5 py-0.5 text-xs rounded text-gray-500 hover:text-gray-200">Dismiss</button>
+          <button type="button" onClick={() => dismissShepherdFlag(agent.id)} title="Not needed: clear this flag" className="px-3 md:px-1.5 min-h-[36px] md:min-h-0 md:ml-auto py-0.5 text-xs rounded text-gray-400 hover:text-gray-200">Dismiss</button>
         ) : null}
         {sent && <span className="ml-auto text-[11px] text-gray-400">{sent}</span>}
         {!sent && stats && <CardStats stats={stats} />}
@@ -342,10 +347,13 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
     return () => { dead = true; clearTimeout(t); };
   }, [statsKey]);
 
-  return (
-    <div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 items-start">
-        {COLUMNS.map((c) => (
+  const compact = useCompactLayout();
+  const split = useMediaQuery(SPLIT_QUERY);
+  // Compact: an empty column is just space, so it goes. Wide touch screens get two
+  // independent stacks (a grid would leave a hole beside the taller column).
+  const shown = compact ? COLUMNS.filter((c) => cols[c.key].length || (c.key === 'finished' && quiet.length)) : COLUMNS;
+  const stacks = split ? [shown.filter((c) => c.key === 'needs' || c.key === 'waiting'), shown.filter((c) => c.key === 'working' || c.key === 'finished')].filter((x) => x.length) : null;
+  const column = (c) => (
           <section key={c.key} aria-label={c.title} className="min-w-0 rounded-lg bg-gray-900/40 border border-gray-800 flex flex-col xl:max-h-[calc(100dvh-300px)]">
             <h2 className="flex items-baseline gap-2 px-3 pt-2.5 pb-2 text-sm font-medium">
               <span className={c.tone}>{c.title}</span>
@@ -364,8 +372,17 @@ function BoardView({ agents, bucket, liveStatus, waitingSince }) {
               )}
             </div>
           </section>
-        ))}
-      </div>
+  );
+
+  return (
+    <div>
+      {stacks ? (
+        <div className="flex gap-2 items-start">
+          {stacks.map((x) => <div key={x[0].key} className="flex-1 min-w-0 space-y-2">{x.map(column)}</div>)}
+        </div>
+      ) : (
+        <div className="grid gap-2 md:gap-4 md:grid-cols-2 xl:grid-cols-4 items-start">{shown.map(column)}</div>
+      )}
       {off.length > 0 && (
         <div className="mt-4">
           <button type="button" onClick={() => setShowOff((v) => !v)} aria-expanded={showOff} className="text-xs text-gray-500 hover:text-gray-300">

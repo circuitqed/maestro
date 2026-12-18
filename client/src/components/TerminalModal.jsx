@@ -10,7 +10,7 @@ import { useApp } from '../context/AppContext';
 function ViewToggle({ mode, onChange }) {
   // Mobile-only component: 40px-tall segments, since this is the control you reach for
   // most in the header and it was 24px.
-  const base = 'min-h-[40px] px-3.5 rounded text-sm transition-colors';
+  const base = 'min-h-[40px] px-2.5 roomy:px-3.5 rounded text-sm transition-colors';
   return (
     <div className="flex items-center rounded-md bg-gray-700 p-0.5">
       <button
@@ -31,7 +31,7 @@ function ViewToggle({ mode, onChange }) {
   );
 }
 
-function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClose }) {
+function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClose, left = 0, onToggleList }) {
   // Must come first: agentBusy below reads these during render, and a const read
   // before its declaration is a TDZ crash — which is what white-screened mobile.
   const { setViewMode, sendAgentInput, agentStates, agents } = useApp();
@@ -40,6 +40,10 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
   // ChatView portals its "Messages only" toggle into the badge row, so it does not
   // float over the conversation on a phone.
   const [headerSlot, setHeaderSlot] = useState(null);
+  // Model, machine, account and usage are looked at now and then, not while reading:
+  // they fold behind the agent's name and the conversation gets the 50-90px.
+  const [details, setDetails] = useState(() => localStorage.getItem('maestro.chatDetails') === '1');
+  const toggleDetails = () => setDetails((v) => { localStorage.setItem('maestro.chatDetails', v ? '0' : '1'); return !v; });
   const handleMeta = useCallback((info) => setModelInfo(info), []);
   // Live status beats the DB row, which lags a tick behind.
   const agentRow = (agents || []).find((a) => String(a.id) === String(agentId));
@@ -127,18 +131,30 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
 
   return (
     <div
-      className="fixed left-0 right-0 z-50 bg-gray-900 overflow-hidden"
-      style={{ top: `calc(${viewport.offsetTop}px + var(--top-guard))`, height: `calc(${viewport.height}px - var(--top-guard)${kbBar ? ' - var(--kb-bar)' : ''})` }}
+      className="fixed right-0 z-50 bg-gray-900 overflow-hidden"
+      style={{ left, top: `calc(${viewport.offsetTop}px + var(--top-guard))`, height: `calc(${viewport.height}px - var(--top-guard)${kbBar ? ' - var(--kb-bar)' : ''})` }}
     >
       {/* Inner container fills the visible area above the keyboard */}
       <div className="flex flex-col h-full w-full overflow-hidden">
         {/* Header */}
-        {/* Two lines on purpose. With the name and four badges on one line, the
-            badges are flex-shrink-0 and the name was the only thing that could give,
-            so on a phone it shrank to "em-…" -- the one thing you need to know which
-            agent you are talking to. The name gets its own line; the badges wrap. */}
-        <div className="px-3 pt-2 pb-2 bg-gray-800 border-b border-gray-700 space-y-1.5">
-          <div className="flex items-center gap-2">
+        {/* The badges never share the name's line: they are flex-shrink-0, and on a
+            phone the name shrank to "em-…". They are a second line, opened by tapping
+            the name. */}
+        <div className="px-2 py-1 bg-gray-800 border-b border-gray-700">
+          <div className="flex items-center gap-1 min-h-[47px]">
+            {onToggleList && (
+              <button
+                onClick={onToggleList}
+                className="p-2.5 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors flex-shrink-0"
+                title={left ? 'Hide the agent list' : 'Show the agent list'}
+                aria-label={left ? 'Hide the agent list' : 'Show the agent list'}
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 5h16v14H4zM10 5v14" />
+                </svg>
+              </button>
+            )}
+            {!left && (
             <button
               onClick={onClose}
               className="p-2 -ml-1 text-gray-400 hover:text-white hover:bg-gray-700 rounded transition-colors flex-shrink-0"
@@ -149,9 +165,22 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
-            <span className="flex-1 min-w-0 text-white text-sm font-medium truncate" title={sessionName}>
-              {(agentRow && agentRow.name) || sessionName}
-            </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleDetails}
+              disabled={mode !== 'chat' || agentId == null}
+              aria-expanded={details}
+              title={sessionName}
+              className="flex-1 min-w-0 min-h-[44px] px-1 flex items-center gap-1 text-left text-white text-sm font-medium"
+            >
+              <span className="truncate">{(agentRow && agentRow.name) || sessionName}</span>
+              {mode === 'chat' && agentId != null && (
+                <svg className={`w-4 h-4 flex-shrink-0 text-gray-500 transition-transform ${details ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              )}
+            </button>
             {/* Switch agent without closing this one first: the ⌘K palette, which a phone can't summon by key. */}
             <button
               onClick={() => window.dispatchEvent(new Event('maestro:palette'))}
@@ -166,7 +195,7 @@ function TerminalModal({ agentId, sessionName, hostId, mode = 'terminal', onClos
             {agentId != null && <div className="flex-shrink-0"><ViewToggle mode={mode} onChange={setViewMode} /></div>}
           </div>
           {mode === 'chat' && agentId != null && (
-          <div className="flex flex-wrap items-center gap-1 pl-1">
+          <div className={`${details ? 'flex' : 'hidden'} flex-wrap items-center gap-1 pl-1 pb-1`}>
             <ModelBadge
               info={modelInfo}
               provider={agentProvider}

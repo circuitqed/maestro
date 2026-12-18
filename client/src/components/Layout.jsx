@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { useApp } from '../context/AppContext';
-import { useCompactLayout } from '../hooks/useMediaQuery';
+import useMediaQuery, { useCompactLayout, SPLIT_QUERY } from '../hooks/useMediaQuery';
+import AgentSidebar, { SIDEBAR_WIDTH } from './AgentSidebar';
 import Header from './Header';
 import Dashboard from './Dashboard';
 import TerminalPanel from './TerminalPanel';
@@ -12,6 +13,13 @@ function Layout() {
   const { terminalOpen, activeTerminal, closeTerminal, activeSwarm, closeSwarm, panelFocus, dashboardView } = useApp();
   const isMobile = useCompactLayout();
   const terminalRef = useRef(null);
+  // Wide touch screens show the agent list beside the open agent; it can be put away
+  // for a full-width terminal, and stays as last left.
+  const canSplit = useMediaQuery(SPLIT_QUERY);
+  const [listShown, setListShown] = useState(() => localStorage.getItem('maestro.splitList') !== '0');
+  const toggleList = () => setListShown((v) => { localStorage.setItem('maestro.splitList', v ? '0' : '1'); return !v; });
+  // Compact: the dashboard's tabs render inside the header bar (one bar, not two).
+  const [tabSlot, setTabSlot] = useState(null);
 
   // One slot, two tenants: whichever was opened last is on top, and the other is
   // parked rather than closed. Closing the one on top reveals the parked one -- which
@@ -84,12 +92,17 @@ function Layout() {
   if (isMobile) {
     return (
       <div className="app-shell flex flex-col bg-gray-900">
-        <Header />
+        <Header tabSlotRef={setTabSlot} />
         <div className="flex-1 min-h-0 overflow-auto">
-          <Dashboard />
+          <Dashboard tabSlot={tabSlot} />
         </div>
+        {terminalShown && canSplit && listShown && (
+          <AgentSidebar currentId={activeTerminal.agentId} onClose={closeTerminal} />
+        )}
         {terminalShown && (
           <TerminalModal
+            left={canSplit && listShown ? SIDEBAR_WIDTH : 0}
+            onToggleList={canSplit ? toggleList : undefined}
             onClose={closeTerminal}
             agentId={activeTerminal.agentId}
             sessionName={activeTerminal.session}

@@ -1,16 +1,19 @@
 import express from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
-import { allReviews, dismiss, digest, tick, nowLines, cardStats } from '../services/shepherd.js';
+import { allReviews, dismiss, digest, listDigests, tick, nowLines, cardStats } from '../services/shepherd.js';
 
 // Shepherd reviews (services/shepherd.js): per-agent status + "needs Dave" flags,
 // and an on-demand fleet digest. Admin only: summaries cover every agent.
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
-let lastDigest = null;
-
 router.get('/', (req, res) => {
-  res.json({ reviews: allReviews(), digest: lastDigest });
+  res.json({ reviews: allReviews(), digest: listDigests()[0] || null });
+});
+
+// Past digests, newest first.
+router.get('/digests', (req, res) => {
+  res.json({ digests: listDigests() });
 });
 
 // What working agents are doing now (board cards). ?ids=1,2,3
@@ -31,8 +34,7 @@ router.post('/:agentId/dismiss', (req, res) => {
 
 router.post('/digest', async (req, res) => {
   try {
-    lastDigest = await digest();
-    res.json(lastDigest);
+    res.json(await digest());
   } catch (err) {
     res.status(502).json({ error: `digest failed: ${err.message}` });
   }

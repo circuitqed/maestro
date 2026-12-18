@@ -1,3 +1,4 @@
+import { useCompactLayout } from '../hooks/useMediaQuery';
 import React, { useState } from 'react';
 import { hasChatView, iconProvider } from '../lib/providerCaps';
 import { useApp } from '../context/AppContext';
@@ -89,6 +90,7 @@ function AgentRow({ agent, showProject = false }) {
     }
   };
 
+  const compact = useCompactLayout();
   const st = agentState(agent);
   // Only pulse when we can actually see it. A pulsing dot on an agent whose host is
   // unreachable is the exact false reassurance this state exists to remove.
@@ -108,6 +110,7 @@ function AgentRow({ agent, showProject = false }) {
     : (live === 'idle' || agent.status === 'idle') ? { t: 'idle', c: 'text-green-400' }
     : { t: agent.status || 'unknown', c: 'text-gray-500' };
 
+  const openDefault = () => (hasChatView(provider) ? handleOpenChat() : handleOpenTerminal());
   const isFav = !!agent.favorite;
   const Star = (
     // Always rendered, not hover-only: a control you cannot see is a control nobody
@@ -142,8 +145,11 @@ function AgentRow({ agent, showProject = false }) {
         }
       />
 
-      {/* Agent info */}
-      <div className="flex-1 min-w-0">
+      {/* Agent info. Compact: tapping it opens the agent, so the row needs no chat icon. */}
+      <div
+        className={`flex-1 min-w-0 ${compact ? 'min-h-[48px] py-1 flex flex-col justify-center cursor-pointer' : ''}`}
+        {...(compact && agent.screen_session ? { role: 'button', tabIndex: 0, onClick: openDefault, onKeyDown: (e) => { if (e.key === 'Enter') openDefault(); } } : {})}
+      >
         {/* `truncate` and `flex` must not sit on the SAME element: truncate is
             overflow-hidden + text-overflow:ellipsis + nowrap, but ellipsis does not
             apply to a flex container's items, so a bare text child can never be
@@ -172,13 +178,13 @@ function AgentRow({ agent, showProject = false }) {
         </div>
         {flagged && (
           <div className="flex items-center gap-1 text-xs text-amber-300/90 min-w-0">
-            <span className="truncate" title={`${flagged.summary}${flagged.todo ? `\n\nTo do: ${flagged.todo}` : ''}`}>
+            <span className="line-clamp-2 md:block md:truncate" title={`${flagged.summary}${flagged.todo ? `\n\nTo do: ${flagged.todo}` : ''}`}>
               {flagged.reason || 'needs a look'}{flagged.todo ? ` — ${flagged.todo}` : ''}
             </span>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); dismissShepherdFlag(agent.id); }}
-              className="flex-shrink-0 w-10 h-10 -my-3 -mr-1 flex items-center justify-center md:w-auto md:h-auto md:my-0 md:mr-0 md:block md:px-1 rounded text-gray-500 hover:text-gray-200 hover:bg-gray-700"
+              className="hidden md:block flex-shrink-0 md:px-1 rounded text-gray-500 hover:text-gray-200 hover:bg-gray-700"
               title="Dismiss: not needed. It comes back only if the agent stops somewhere new."
               aria-label="Dismiss flag"
             >×</button>
@@ -243,7 +249,7 @@ function AgentRow({ agent, showProject = false }) {
         {agent.screen_session && hasChatView(provider) && (
           <button
             onClick={handleOpenChat}
-            className="w-11 h-11 md:w-auto md:h-auto flex items-center justify-center md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
+            className="hidden md:flex items-center justify-center md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
             title="Open chat view"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -257,7 +263,7 @@ function AgentRow({ agent, showProject = false }) {
         {agent.screen_session && (
           <button
             onClick={handleOpenTerminal}
-            className="w-11 h-11 md:w-auto md:h-auto flex items-center justify-center md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
+            className="hidden roomy:flex w-11 h-11 md:w-auto md:h-auto items-center justify-center md:p-1.5 text-gray-400 hover:text-white hover:bg-gray-600 rounded transition-colors"
             title="Open terminal"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -285,6 +291,14 @@ function AgentRow({ agent, showProject = false }) {
             <>
               <div className="fixed inset-0 z-10" onClick={() => setShowMenu(false)} />
               <div className="absolute right-0 top-full mt-1 w-44 md:w-36 bg-gray-800 border border-gray-700 rounded-lg shadow-lg z-20 py-1">
+                {agent.screen_session && (
+                  <button onClick={() => { setShowMenu(false); handleOpenTerminal(); }}
+                    className="roomy:hidden w-full px-3 py-2.5 text-left text-sm text-gray-200 hover:bg-gray-700">Open terminal</button>
+                )}
+                {flagged && (
+                  <button onClick={() => { setShowMenu(false); dismissShepherdFlag(agent.id); }}
+                    className="md:hidden w-full px-3 py-2.5 text-left text-sm text-gray-200 hover:bg-gray-700">Dismiss flag</button>
+                )}
                 {/* Phones: favourite lives here rather than as a 22px star beside chat. */}
                 <button
                   onClick={() => { setShowMenu(false); toggleAgentFavorite(agent.id, !isFav); }}
