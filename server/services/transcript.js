@@ -523,7 +523,9 @@ async function newerTranscriptInAgentDir(agent, host, pinned) {
         // claude's own statement of descent ("Copy to <account> and continue", /branch).
         `grep '"type":"derived-from"' "$f" 2>/dev/null | grep -q ${shellQuote(pinnedId)} && n=${DERIVED}; ` +
         `a=$(grep -m1 -o '"agentName":"[^"]*"' "$f" 2>/dev/null | sed 's/^"agentName":"//; s/"$//'); ` +
-        `printf '%s|%s|%s|%s\n' "$t" "$n" "$f" "$a"; done`,
+        `printf '%s|%s|%s|%s\n' "$t" "$n" "$f" "$a"; done; ` +
+        // Sessions the pin was itself copied from.
+        `grep '"type":"derived-from"' ${shellQuote(pinned)} 2>/dev/null | grep -oE '[0-9a-fA-F-]{36}' | sort -u | sed 's/^/ANCESTOR|/'`,
       { timeout: 25000 }
     );
     lines = String(stdout || '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -531,6 +533,9 @@ async function newerTranscriptInAgentDir(agent, host, pinned) {
     return null;
   }
   const siblings = new Set(getPinnedSessionIdsOnHost(agent.id, agent.host_id) || []);
+  // A copy's source is never its successor, though bookkeeping records can leave it with
+  // the newer timestamp (library and roster flipped back to their originals this way).
+  const ancestors = new Set(lines.filter((l) => l.startsWith('ANCESTOR|')).map((l) => l.slice(9)));
   let pinnedTs = null;
   const candidates = [];
   for (const line of lines) {
@@ -543,6 +548,7 @@ async function newerTranscriptInAgentDir(agent, host, pinned) {
     if (file === pinned) { pinnedTs = ts; continue; }
     const id = transcriptIdFromPath(file);
     if (id && siblings.has(id)) continue;         // another agent's session
+    if (id && ancestors.has(id)) continue;
     // Descendants only. A handful of incidental mentions is not lineage: the real
     // thing cites its parent hundreds of times (321 for arxiver), whereas an
     // unrelated transcript that happens to name the id does so a few times.
