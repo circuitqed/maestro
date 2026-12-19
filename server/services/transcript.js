@@ -472,6 +472,9 @@ const transcriptIdFromPath = (p) => {
   return m ? m[1] : null;
 };
 
+// Stands in for the mention count when a transcript declares it derives from the pin.
+const DERIVED = 1000000;
+
 /**
  * The successor to this agent's pinned session, when claude has forked away from it.
  *
@@ -504,7 +507,7 @@ async function newerTranscriptInAgentDir(agent, host, pinned) {
   // needs no configuration to be correct.
   const dir = pinned.replace(/\/[^/]*$/, '');
   if (!dir || dir === pinned) return null;
-  // Per candidate: newest record timestamp, whether it descends from the pin, path.
+  // Per candidate: newest record timestamp (sorted: the last line can be a copied, older one), whether it descends from the pin, path.
   let lines;
   if (isWindows(host)) {
     lines = await win.candidateLines(host, dir, pinnedId);
@@ -513,10 +516,12 @@ async function newerTranscriptInAgentDir(agent, host, pinned) {
     const { stdout } = await execOnHost(
       host,
       `for f in $(ls -t ${dir}/*.jsonl 2>/dev/null | head -5); do ` +
-        `t=$(tail -c 200000 "$f" | grep -o '"timestamp":"[^"]*"' | tail -1 | grep -oE '[0-9T:.Z-]{20,}'); ` +
+        `t=$(tail -c 200000 "$f" | grep -o '"timestamp":"[^"]*"' | sort | tail -1 | grep -oE '[0-9T:.Z-]{20,}'); ` +
         // grep -c already prints 0 when nothing matches (exiting 1); a `|| echo 0`
         // here printed a SECOND 0 on its own line, splitting this file's record.
         `n=$(grep -c ${shellQuote(pinnedId)} "$f" 2>/dev/null); ` +
+        // claude's own statement of descent ("Copy to <account> and continue", /branch).
+        `grep '"type":"derived-from"' "$f" 2>/dev/null | grep -q ${shellQuote(pinnedId)} && n=${DERIVED}; ` +
         `a=$(grep -m1 -o '"agentName":"[^"]*"' "$f" 2>/dev/null | sed 's/^"agentName":"//; s/"$//'); ` +
         `printf '%s|%s|%s|%s\n' "$t" "$n" "$f" "$a"; done`,
       { timeout: 25000 }
@@ -548,11 +553,15 @@ async function newerTranscriptInAgentDir(agent, host, pinned) {
     // cdbf9587 -- whose agent-name record says em-sim-main.
     const named = !!name && name === agent.name;
     if (!named && (parseInt(nRaw, 10) || 0) < 10) continue;
-    candidates.push({ ts, file });
+    candidates.push({ ts, file, derived: (parseInt(nRaw, 10) || 0) === DERIVED });
   }
   if (!candidates.length) return null;
   candidates.sort((a, b) => (a.ts < b.ts ? 1 : -1));
   const best = candidates[0];
+  // A fresh copy holds the same records as its original, so their newest timestamps tie:
+  // the live one is the copy. (inkglass on the mini, 2026-12-19: five mentions of its
+  // parent, below the lineage threshold, so a restart would have revived the original.)
+  if (best.derived && pinnedTs === best.ts) return best.file;
   if (pinnedTs && pinnedTs >= best.ts) return null;   // the pin still has the newest content
   return best.file;
 }
